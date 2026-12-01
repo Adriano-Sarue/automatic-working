@@ -27,7 +27,7 @@ class MockLLM:
                 pass
 
             def do_GET(self):
-                body = json.dumps({"data": [{"id": "mock-model"}, {"id": "mock-vision"}]}).encode()
+                body = json.dumps({"data": [{"id": "mock-model"}, {"id": "mock-vision"}, {"id": "gemini-9-flash-image"}, {"id": "orpheus-tts"}]}).encode()
                 self.send_response(200); self.send_header("Content-Type", "application/json"); self.end_headers(); self.wfile.write(body)
 
             def do_POST(self):
@@ -36,6 +36,10 @@ class MockLLM:
                 outer.calls.append(req)
                 if outer.delay:
                     time.sleep(outer.delay)
+                if req.get("model") == "modelo-velho":
+                    self.send_response(404); self.send_header("Content-Type", "application/json"); self.end_headers()
+                    self.wfile.write(json.dumps({"error": {"message": "The model `modelo-velho` does not exist or you do not have access to it."}}).encode())
+                    return
                 if outer.mode != "ok":
                     code = int(outer.mode)
                     self.send_response(code); self.send_header("Content-Type", "application/json"); self.end_headers()

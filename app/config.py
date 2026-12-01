@@ -15,14 +15,14 @@ CATALOG = {
     "groq": {
         "label": "Groq", "type": "openai", "base_url": "https://api.groq.com/openai/v1",
         "cost": "free_tier", "key_url": "https://console.groq.com/keys",
-        "models": ["llama-3.3-70b-versatile", "meta-llama/llama-4-scout-17b-16e-instruct", "llama-3.1-8b-instant"],
-        "note": "Camada gratuita generosa e muito rápida (com limites por minuto/dia). Modelos 'llama-4' leem imagens.",
+        "models": ["openai/gpt-oss-120b", "openai/gpt-oss-20b", "meta-llama/llama-4-scout-17b-16e-instruct"],
+        "note": "Camada gratuita generosa e muito rápida (com limites por minuto/dia). Os modelos gpt-oss só leem texto (para imagens use o Gemini).",
         "env": "GROQ_API_KEY",
     },
     "gemini": {
         "label": "Gemini (Google)", "type": "gemini", "base_url": "https://generativelanguage.googleapis.com/v1beta",
         "cost": "free_tier", "key_url": "https://aistudio.google.com/apikey",
-        "models": ["gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.5-pro"],
+        "models": ["gemini-3.8-flash", "gemini-2.5-flash", "gemini-2.5-flash-lite"],
         "note": "Camada gratuita no Google AI Studio (com limites). Lê imagens e PDFs digitalizados. Atenção: se o projeto da chave tiver cobrança ativada, pode haver custo.",
         "env": "GEMINI_API_KEY",
     },
@@ -67,7 +67,7 @@ CATALOG = {
 DEFAULT_LIMITS = {
     "requests_per_day": 400,     # total de chamadas às IAs por dia
     "requests_per_doc": 250,     # por documento processado
-    "max_output_tokens": 2048,   # por resposta
+    "max_output_tokens": 4096,   # por resposta
 }
 
 DEFAULT_SETTINGS = {

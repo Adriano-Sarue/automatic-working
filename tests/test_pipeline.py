@@ -237,7 +237,7 @@ def test_settings_api_hides_keys(cl):
     assert "TOPSECRET" not in r.get_data(as_text=True)
     assert "TOPSECRET" not in cl.get("/api/settings").get_data(as_text=True)
     assert cl.get("/api/settings").get_json()["providers"]["groq"]["has_key"] is True
-    assert cl.get("/api/settings/models/local").get_json()["models"] == ["mock-model", "mock-vision"]
+    assert cl.get("/api/settings/models/local").get_json()["models"] == ["gemini-9-flash-image", "mock-model", "mock-vision", "orpheus-tts"]
     assert cl.post("/api/settings/test/local", json={}).get_json()["ok"] is True
 
 
@@ -253,3 +253,25 @@ def test_recover_after_restart(cl):
     docs.mutate(d["id"], lambda s: s.update(status="answering"))
     docs.recover()
     assert cl.get(f"/api/docs/{d['id']}").get_json()["status"] == "uploaded"
+
+
+def test_wrong_model_is_auto_fixed(cl, env):
+    from app import providers
+    cl.put("/api/settings", json={"providers": {"local": {"model": "modelo-velho"}}})
+    r = cl.post("/api/settings/test/local", json={})
+    assert r.status_code == 200 and "troquei automaticamente" in r.get_json()["reply"]
+    assert config.load()["providers"]["local"]["model"] in ("mock-model", "mock-vision")       # nunca image/tts
+    # também durante o uso normal
+    cl.put("/api/settings", json={"providers": {"local": {"model": "modelo-velho"}}})
+    d = upload(cl, "m.txt", SAMPLE.encode())
+    cl.post(f"/api/docs/{d['id']}/analyze", json={"consent": True})
+    assert wait(cl, d["id"])["status"] == "analyzed"
+
+
+def test_pick_model_prefers_text_models():
+    from app import providers
+    ids = ["models/gemini-3.8-flash-image", "models/gemini-3.8-flash", "models/gemini-3.8-flash-lite", "gemini-3.8-pro", "gemini-tts"]
+    assert providers.pick_model("gemini", ids, "x") == "models/gemini-3.8-flash"
+    g = ["whisper-large-v3", "openai/gpt-oss-120b", "openai/gpt-oss-safeguard-20b", "openai/gpt-oss-20b", "qwen/qwen3.8-27b"]
+    assert providers.pick_model("groq", g) == "openai/gpt-oss-120b"
+    assert providers.pick_model("openrouter", ["a/b", "x/llama:free"]) == "x/llama:free"

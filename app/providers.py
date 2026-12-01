@@ -89,12 +89,15 @@ def _raise_http(resp, key):
         raise e
     if code >= 500:
         raise LLMError("server", "Erro no servidor da IA. " + msg, retryable=True)
+    if code in (400, 404) and re.search(r"model|modelo", str(detail), re.I) and re.search(
+            r"not found|does not exist|no longer available|not supported|unavailable|deprecated|decommission|invalid model|is not a valid|text classification", str(detail), re.I):
+        raise LLMError("model", "O modelo escolhido não está disponível para você. " + msg)
     raise LLMError("bad_request", msg)
 
 
-def _post(url, headers, payload, key):
+def _post(url, headers, payload, key, timeout=None):
     try:
-        r = requests.post(url, headers=headers, json=payload, timeout=TIMEOUT)
+        r = requests.post(url, headers=headers, json=payload, timeout=timeout or TIMEOUT)
     except requests.exceptions.Timeout:
         raise LLMError("network", "Tempo esgotado ao falar com a IA.", retryable=True)
     except requests.exceptions.RequestException as e:
@@ -109,7 +112,7 @@ def _post(url, headers, payload, key):
 
 # ----------------------------- implementações -----------------------------
 
-def _call_openai(pid, pcfg, system, user, images, max_tokens, temperature):
+def _call_openai(pid, pcfg, system, user, images, max_tokens, temperature, timeout=None):
     key = pcfg.get("api_key", "")
     base = pcfg["base_url"].rstrip("/")
     content = [{"type": "text", "text": user}]
@@ -123,7 +126,7 @@ def _call_openai(pid, pcfg, system, user, images, max_tokens, temperature):
     if pid == "openrouter":
         headers["X-Title"] = "Resolvedor de Atividades"
     payload = {"model": pcfg["model"], "messages": msgs, "temperature": temperature, "max_tokens": max_tokens}
-    j = _post(base + "/chat/completions", headers, payload, key)
+    j = _post(base + "/chat/completions", headers, payload, key, timeout)
     try:
         text = j["choices"][0]["message"]["content"] or ""
     except (KeyError, IndexError, TypeError):
@@ -133,7 +136,7 @@ def _call_openai(pid, pcfg, system, user, images, max_tokens, temperature):
     return text, u.get("prompt_tokens", 0), u.get("completion_tokens", 0)
 
 
-def _call_anthropic(pid, pcfg, system, user, images, max_tokens, temperature):
+def _call_anthropic(pid, pcfg, system, user, images, max_tokens, temperature, timeout=None):
     key = pcfg.get("api_key", "")
     content = []
     for im in images:
@@ -142,7 +145,7 @@ def _call_anthropic(pid, pcfg, system, user, images, max_tokens, temperature):
     payload = {"model": pcfg["model"], "max_tokens": max_tokens, "temperature": temperature,
                "system": system, "messages": [{"role": "user", "content": content}]}
     headers = {"x-api-key": key, "anthropic-version": "2023-06-01", "content-type": "application/json"}
-    j = _post(pcfg["base_url"].rstrip("/") + "/messages", headers, payload, key)
+    j = _post(pcfg["base_url"].rstrip("/") + "/messages", headers, payload, key, timeout)
     try:
         text = "".join(b.get("text", "") for b in j["content"] if b.get("type") == "text")
     except (KeyError, TypeError):
@@ -151,7 +154,7 @@ def _call_anthropic(pid, pcfg, system, user, images, max_tokens, temperature):
     return text, u.get("input_tokens", 0), u.get("output_tokens", 0)
 
 
-def _call_gemini(pid, pcfg, system, user, images, max_tokens, temperature):
+def _call_gemini(pid, pcfg, system, user, images, max_tokens, temperature, timeout=None):
     key = pcfg.get("api_key", "")
     parts = [{"text": user}]
     for im in images:
@@ -163,7 +166,7 @@ def _call_gemini(pid, pcfg, system, user, images, max_tokens, temperature):
     }
     url = f"{pcfg['base_url'].rstrip('/')}/models/{pcfg['model']}:generateContent"
     headers = {"x-goog-api-key": key, "Content-Type": "application/json"}
-    j = _post(url, headers, payload, key)
+    j = _post(url, headers, payload, key, timeout)
     try:
         cand = j["candidates"][0]
         text = "".join(p.get("text", "") for p in cand.get("content", {}).get("parts", []))
@@ -222,10 +225,58 @@ def list_models(pid, pcfg):
     return sorted(m.get("id") for m in j.get("data", []) if m.get("id"))
 
 
+_BAD = re.compile(r"image|imagen|tts|audio|embed|live|guard|whisper|orpheus|moderat|realtime|transcribe|dall|sora|veo|robotics|aqa|search|rerank|allam|computer-use|native-audio|thinking-exp|learnlm|gemma-3n", re.I)
+
+
+def _version(name):
+    m = re.findall(r"\d+(?:\.\d+)?", name)
+    return float(m[0]) if m else 0.0
+
+
+def pick_model(pid, ids, current=""):
+    """Escolhe, entre os modelos que o provedor lista, um adequado para responder questões."""
+    ok = [i for i in ids if i != current and not _BAD.search(i)]
+    if pid == "openrouter":
+        ok = [i for i in ok if i.endswith(":free")]
+    if not ok:
+        return None
+    prefs = {"gemini": ("flash",), "groq": ("gpt-oss-120b", "gpt-oss-20b", "llama"), "claude": ("haiku", "sonnet"),
+             "openai": ("mini",), "deepseek": ("chat",), "openrouter": ("llama", "gemini", "deepseek", "qwen"), "local": ("",)}.get(pid, ("",))
+    for key in prefs:
+        cand = [i for i in ok if key in i and (pid != "gemini" or "lite" not in i)] or [i for i in ok if key in i]
+        if cand:
+            return sorted(cand, key=lambda x: (-_version(x), len(x)))[0]
+    return sorted(ok, key=lambda x: (-_version(x), len(x)))[0]
+
+
+def auto_fix_model(pid, pcfg):
+    """O modelo não existe mais: pergunta ao provedor a lista atual e troca para um adequado."""
+    ids = list_models(pid, pcfg)
+    new = pick_model(pid, ids, pcfg.get("model", ""))
+    if not new:
+        raise LLMError("model", "O provedor não listou nenhum modelo de texto utilizável para a sua chave.")
+    config.update({"providers": {pid: {"model": new}}})
+    return new
+
+
 def test_provider(pid, pcfg):
-    text, tin, tout = call_provider(pid, pcfg, "Responda apenas: OK", "Teste de conexão.", max_tokens=16, temperature=0)
-    config.add_usage(pid, tin, tout)
-    return text.strip()[:60]
+    """Teste rápido (até ~25 s, sem reenvios). Se o modelo não existir, troca sozinho e tenta de novo."""
+    impl = _IMPL[config.CATALOG[pid]["type"]]
+    note = ""
+    for attempt in range(2):
+        try:
+            text, tin, tout = impl(pid, pcfg, "Responda apenas: OK", "Teste de conexão.", [], 64, 0, 25)
+            config.add_usage(pid, tin, tout)
+            return (text.strip()[:60] or "(resposta vazia, mas a conexão funciona)") + note
+        except LLMError as e:
+            if e.kind == "model" and attempt == 0:
+                new = auto_fix_model(pid, pcfg)
+                note = f" — o modelo anterior não existe mais; troquei automaticamente para '{new}'"
+                pcfg = dict(pcfg, model=new)
+                continue
+            if e.kind == "network":
+                raise LLMError("network", str(e) + " Verifique a internet, o antivírus/firewall e se o endereço do provedor abre no navegador.")
+            raise
 
 
 # ----------------------------- roteador -----------------------------
@@ -280,6 +331,16 @@ class Router:
                 self.last_provider, self.last_model = pid, pcfg["model"]
                 return text
             except LLMError as e:
+                if e.kind == "model":
+                    try:
+                        new = auto_fix_model(pid, pcfg)
+                        text, tin, tout = call_provider(pid, dict(pcfg, model=new), system, user, images,
+                                                        max_tokens or lim["max_output_tokens"], temperature)
+                        config.add_usage(pid, tin, tout)
+                        self.last_provider, self.last_model = pid, new
+                        return text
+                    except LLMError as e2:
+                        e = e2
                 failures.append((label, e.kind, str(e)))
                 if e.kind in ("auth", "quota"):
                     self._cooldown[(storage.current_uid(), pid)] = time.time() + 600
