@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Resolvedor de Atividades com IA</title>
+<link rel="stylesheet" href="/static/style.css">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%2322c55e'/%3E%3Cpath d='M9 17l5 5 9-11' stroke='%2306120a' stroke-width='3.5' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+</head>
+<body>
+<div class="app">
+  <aside class="sidebar">
+    <div class="brand"><span class="logo">✓</span><div><b>Resolvedor</b><small>de atividades com IA</small></div></div>
+    <button class="btn primary block" id="btnAttach">＋ Anexar arquivo</button>
+    <input type="file" id="fileInput" hidden accept=".pdf,.docx,.txt,.png,.jpg,.jpeg,image/*">
+    <div class="side-title">Histórico <button class="link danger" id="btnClearAll" title="Apagar todos os documentos">limpar tudo</button></div>
+    <div id="history" class="history"></div>
+    <div class="side-foot">
+      <div class="usage" id="usageBox" title="Chamadas às IAs feitas hoje"></div>
+      <button class="btn block" id="btnSettings">⚙ Configurações de IA</button>
+    </div>
+  </aside>
+
+  <main class="main">
+    <header class="toolbar">
+      <button class="btn" id="btnPrefs">🎛 Personalizar respostas</button>
+      <button class="btn primary" id="btnAnswerAll">▶ Responder tudo</button>
+      <button class="btn" id="btnPause">⏸ Pausar processamento</button>
+      <button class="btn" id="btnReview">🔍 Revisar respostas</button>
+      <div class="spacer"></div>
+      <div class="dl">
+        <button class="btn primary" id="btnDownload">⬇ Baixar arquivo completo</button>
+        <div class="menu" id="dlMenu">
+          <button data-fmt="original">Mesmo formato do original</button>
+          <button data-fmt="pdf">PDF</button>
+          <button data-fmt="docx">Word (DOCX)</button>
+          <button data-fmt="txt">Texto (TXT)</button>
+        </div>
+      </div>
+    </header>
+
+    <section class="stage" id="stage">
+      <div id="empty" class="empty">
+        <div class="dropzone" id="dropzone">
+          <div class="dz-icon">⇪</div>
+          <h2>Arraste seu arquivo aqui</h2>
+          <p>ou clique para escolher · PDF, Word (DOCX), TXT, PNG, JPG · também prints e documentos digitalizados</p>
+          <button class="btn primary">Anexar arquivo</button>
+        </div>
+        <ol class="howto">
+          <li><b>Anexe</b> o arquivo com as questões</li>
+          <li><b>Autorize</b> o envio para a IA e confira as questões identificadas</li>
+          <li><b>Personalize</b> o estilo das respostas</li>
+          <li><b>Responda tudo</b>, revise, edite e <b>baixe</b> o documento pronto</li>
+        </ol>
+      </div>
+
+      <div id="work" class="work" hidden>
+        <div class="docbar">
+          <div><b id="docName"></b><span class="chip" id="docStatus"></span></div>
+          <div class="muted" id="docMeta"></div>
+        </div>
+        <div class="progress" id="progressBox" hidden>
+          <div class="pr-top"><span id="progressMsg"></span><span id="progressPct"></span></div>
+          <div class="bar"><i id="progressBar"></i></div>
+          <div class="pr-actions"><button class="link" id="btnCancel">cancelar</button></div>
+        </div>
+        <div class="alert" id="alertBox" hidden></div>
+        <div class="split">
+          <section class="panel preview"><h3>Documento original</h3><div id="preview" class="preview-body"></div></section>
+          <section class="panel qpanel">
+            <h3>Questões e respostas <span class="muted" id="qCount"></span>
+              <span class="grow"></span>
+              <button class="link" id="btnIdentify">identificar questões</button>
+            </h3>
+            <div id="questions" class="questions"></div>
+          </section>
+        </div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<div id="toasts" class="toasts"></div>
+<div id="modalRoot"></div>
+<script src="/static/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,3 @@
+As fontes DejaVu Sans (DejaVuSans.ttf e DejaVuSans-Bold.ttf) são distribuídas sob a licença livre
+"Bitstream Vera / DejaVu" (uso, cópia e redistribuição permitidos, inclusive em software comercial).
+Texto completo: https://dejavu-fonts.github.io/License.html
