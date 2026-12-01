@@ -468,6 +468,12 @@ $("#dropzone").onclick = () => $("#fileInput").click();
 ["dragenter", "dragover"].forEach(ev => document.addEventListener(ev, e => { e.preventDefault(); $("#dropzone").classList.add("over"); }));
 ["dragleave", "drop"].forEach(ev => document.addEventListener(ev, e => { e.preventDefault(); if (ev === "drop" || e.target === document.documentElement) $("#dropzone").classList.remove("over"); }));
 document.addEventListener("drop", e => { const f = e.dataTransfer.files[0]; if (f) upload(f); });
+document.addEventListener("paste", e => {
+  const tag = (e.target.tagName || "").toLowerCase();
+  if (tag === "input" || tag === "textarea" || $("#modalRoot").firstChild) return;
+  const txt = (e.clipboardData && e.clipboardData.getData("text")) || "";
+  if (txt.trim().length >= 10 && !((e.clipboardData.items || [])[0] || {}).type?.startsWith("image/")) { e.preventDefault(); openPaste(txt); }
+});
 document.addEventListener("paste", e => { const it = [...(e.clipboardData || {}).items || []].find(i => i.type.startsWith("image/")); if (it) { const f = it.getAsFile(); upload(new File([f], "captura-de-tela.png", { type: f.type })); } });
 $("#btnPrefs").onclick = () => openPrefs(false);
 $("#btnAnswerAll").onclick = answerAll;
@@ -481,6 +487,21 @@ $("#btnDownload").onclick = e => { e.stopPropagation(); $("#dlMenu").classList.t
 document.addEventListener("click", () => $("#dlMenu").classList.remove("open"));
 $("#dlMenu").querySelectorAll("button").forEach(b => b.onclick = () => download(b.dataset.fmt));
 document.addEventListener("keydown", e => { if (e.key === "Escape") closeModal(); });
+
+/* ===== colar texto ===== */
+function openPaste(prefill) {
+  const ta = h("textarea", { class: "field paste-area", placeholder: "Cole aqui as questões (com enunciados e alternativas)…" });
+  ta.value = prefill || "";
+  const count = h("span", { class: "muted" });
+  const go = h("button", { class: "btn primary", disabled: true, onclick: () => { const t = ta.value.trim(); closeModal(); upload(new File([t], "texto-colado.txt", { type: "text/plain" })); } }, "Continuar");
+  const upd = () => { const n = ta.value.trim().length; count.textContent = n ? `${n} caracteres` : ""; go.disabled = n < 10; };
+  ta.addEventListener("input", upd); upd();
+  modal("Colar texto", [h("div", { class: "muted" }, "Cole o texto das atividades. Ele será tratado como um arquivo de texto: você confere as questões identificadas e autoriza o envio à IA antes de qualquer coisa."), ta, count],
+    [h("button", { class: "btn", onclick: closeModal }, "Cancelar"), go]);
+  setTimeout(() => ta.focus(), 60);
+}
+$("#btnPaste").onclick = () => openPaste();
+$("#btnPaste2").onclick = e => { e.stopPropagation(); openPaste(); };
 
 /* ===== contas (modo site/SaaS) ===== */
 function showAuth(info) {
