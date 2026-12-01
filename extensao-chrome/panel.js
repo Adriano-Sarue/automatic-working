@@ -132,7 +132,7 @@ function askConfirm(doc, info, page) {
 async function run(doc) {
   try {
     const prefs = { length: $("#pLength").value, register: $("#pRegister").value, only_alternatives: $("#pOnly").checked,
-      step_by_step: $("#pSteps").checked, explanations: $("#pExpl").checked, auto_review: false };
+      step_by_step: $("#pSteps").checked, explanations: $("#pExpl").checked, auto_review: false, batch: $("#pBatch").checked };
     chrome.storage.local.set({ prefs, shot: $("#chkShot").checked, del: $("#pDelete").checked });
     await api(`/api/docs/${doc.id}/analyze`, { method: "POST", body: { consent: true } });
     let d = await waitDoc(doc.id, ["analyzed"], "Identificando questões…");
@@ -172,7 +172,7 @@ $("#btnSave").onclick = saveCfg;
 $("#btnRead").onclick = start;
 (async () => {
   const r = await loadCfg();
-  if (r.prefs) { $("#pLength").value = r.prefs.length || "media"; $("#pRegister").value = r.prefs.register || "natural"; $("#pOnly").checked = !!r.prefs.only_alternatives; $("#pSteps").checked = !!r.prefs.step_by_step; $("#pExpl").checked = r.prefs.explanations !== false; }
+  if (r.prefs) { $("#pLength").value = r.prefs.length || "media"; $("#pRegister").value = r.prefs.register || "natural"; $("#pOnly").checked = !!r.prefs.only_alternatives; $("#pSteps").checked = !!r.prefs.step_by_step; $("#pExpl").checked = r.prefs.explanations !== false; $("#pBatch").checked = r.prefs.batch !== false; }
   $("#chkShot").checked = !!r.shot;
   if (r.del === false) $("#pDelete").checked = false;
   $("#inServer").value = CFG.server;

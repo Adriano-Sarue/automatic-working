@@ -46,8 +46,8 @@ const TYPES = { objetiva: "objetiva", discursiva: "discursiva", calculo: "cálcu
 const S = { mode: "local", user: null, doc: null, docs: [], prefs: loadPrefs(), prefsConfirmed: {}, poll: null, lastSig: "", settings: null };
 function loadPrefs() {
   try { return Object.assign({ length: "media", custom: "", register: "natural", only_alternatives: false, step_by_step: false, explanations: true,
-    level: "medio", lines: 0, detail: 3, writing_style: "neutro", language: "Português do Brasil", auto_review: true }, JSON.parse(localStorage.getItem("prefs") || "{}")); }
-  catch (e) { return { length: "media", custom: "", register: "natural", only_alternatives: false, step_by_step: false, explanations: true, level: "medio", lines: 0, detail: 3, writing_style: "neutro", language: "Português do Brasil", auto_review: true }; }
+    level: "medio", lines: 0, detail: 3, writing_style: "neutro", language: "Português do Brasil", auto_review: true, batch: true }, JSON.parse(localStorage.getItem("prefs") || "{}")); }
+  catch (e) { return { length: "media", custom: "", register: "natural", only_alternatives: false, step_by_step: false, explanations: true, level: "medio", lines: 0, detail: 3, writing_style: "neutro", language: "Português do Brasil", auto_review: true, batch: true }; }
 }
 function savePrefs() { try { localStorage.setItem("prefs", JSON.stringify(S.prefs)); } catch (e) {} }
 
@@ -248,6 +248,7 @@ function openPrefs(thenAnswer) {
       sw("p_only", "Somente alternativas (apenas letra e resposta nas objetivas)", P.only_alternatives),
       sw("p_steps", "Passo a passo (mostrar cálculos e desenvolvimento)", P.step_by_step),
       sw("p_expl", "Incluir explicações", P.explanations),
+      sw("p_batch", "Modo econômico: várias questões por chamada (gasta bem menos da cota gratuita; pode errar um pouco mais em questões longas)", P.batch),
       sw("p_review", "Revisar automaticamente as respostas depois (usa mais chamadas)", P.auto_review)),
     h("div", { class: "muted" }, "Instruções específicas de uma única questão: use o campo “Instrução para esta questão” em cada cartão."),
   ];
@@ -256,7 +257,7 @@ function openPrefs(thenAnswer) {
     S.prefs = { length: document.querySelector("input[name=length]:checked").value, custom: g("p_custom").value,
       register: document.querySelector("input[name=register]:checked").value, level: g("p_level").value, writing_style: g("p_style").value,
       lines: parseInt(g("p_lines").value || "0", 10) || 0, detail: parseInt(g("p_detail").value, 10), language: g("p_lang").value || "Português do Brasil",
-      only_alternatives: g("p_only").checked, step_by_step: g("p_steps").checked, explanations: g("p_expl").checked, auto_review: g("p_review").checked };
+      only_alternatives: g("p_only").checked, step_by_step: g("p_steps").checked, explanations: g("p_expl").checked, auto_review: g("p_review").checked, batch: g("p_batch").checked };
     if (S.prefs.length === "personalizada" && !S.prefs.custom.trim()) { toast("Escreva suas instruções em “Personalizadas”.", true); return false; }
     savePrefs(); if (S.doc) S.prefsConfirmed[S.doc.id] = true; return true;
   };

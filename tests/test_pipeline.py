@@ -284,3 +284,37 @@ def test_overloaded_model_falls_back_to_other_model_same_provider(cl, env, monke
     r = providers.Router(allowed=["local"])
     assert r.complete("RESOLVEDOR", "oi") and r.last_model == "mock-vision" and r.last_provider == "local"
     assert config.load()["providers"]["local"]["model"] == "mock-model"      # configuração do usuário NÃO é alterada
+
+
+def test_batch_mode_uses_far_fewer_calls(cl, env):
+    st = full_run(cl, "lote.txt", sample_bytes("txt"), {"batch": True, "auto_review": False})
+    assert st["status"] == "done"
+    assert len(env.calls) == 2                      # 1 identificação + 1 lote (antes: 1 + 4 chamadas)
+    qs = st["questions"]
+    assert qs[0]["answer"]["letter"] == "B" and qs[4]["answer"]["letter"] == "A"
+    assert qs[2]["answer"]["verification"]["status"] == "ok"
+    assert qs[3]["state"] == "skipped" and not any("q4" in str(c) for c in env.calls[1:])   # ilegível nem é enviada
+    assert "LOTE" in env.calls[1]["messages"][0]["content"]
+
+
+def test_batch_missing_items_are_redone_individually(cl, env):
+    env.batch_drop = {"q2"}
+    st = full_run(cl, "lote2.txt", sample_bytes("txt"), {"batch": True, "auto_review": False})
+    assert all(q["state"] in ("done", "skipped") for q in st["questions"])
+    assert st["questions"][1]["answer"]["text"]                    # q2 foi refeita sozinha
+    assert len(env.calls) == 3                                      # identificação + lote + 1 individual
+
+
+def test_batch_math_mismatch_is_retried_individually(cl, env):
+    txt = "1. ERRO calcule 2 + 3 * 4\n2. Explique a gravidade.\n"
+    st = full_run(cl, "lote3.txt", txt.encode(), {"batch": True, "auto_review": False})
+    v = st["questions"][0]["answer"]["verification"]
+    assert v["status"] == "ok" and "14" in st["questions"][0]["answer"]["raw"]
+
+
+def test_batch_smaller_when_long_answers():
+    from app import solver
+    qs = [{"statement": "x" * 50, "context": "", "alternatives": []} for _ in range(12)]
+    short = solver.plan_batches(qs, solver.merge_prefs({"batch": True, "batch_size": 8}))
+    longa = solver.plan_batches(qs, solver.merge_prefs({"batch": True, "batch_size": 8, "length": "longa"}))
+    assert [len(b) for b in short] == [8, 4] and max(len(b) for b in longa) == 3

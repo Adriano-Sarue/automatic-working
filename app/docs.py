@@ -153,7 +153,8 @@ def consent_info(doc_id):
                       "vision": supports_vision(pid, p)})
     n = len(st["questions"]) or max(1, len(st["pages"]) * 3)
     chunks = len(questions.build_chunks(content(doc_id)["pages"], True)) if not st["questions"] else 0
-    est = chunks + n + (max(1, n // 4) if st["prefs"].get("auto_review") else 0)
+    calls = max(1, -(-n // st["prefs"].get("batch_size", 6))) if st["prefs"].get("batch") else n
+    est = chunks + calls + (max(1, n // 4) if st["prefs"].get("auto_review") else 0)
     sends_images = any(pg["has_image"] for pg in st["pages"])
     return {"providers": provs, "estimate_requests": est, "sends_images": sends_images,
             "doc": st["name"], "pages": len(st["pages"]), "any_paid": any(p["paid"] for p in provs),
@@ -305,27 +306,37 @@ def _run_answer(doc_id, ctl, only):
     mutate(doc_id, lambda s: s.update(status="answering", error="",
                                       progress={"phase": "answer", "done": 0, "total": total, "message": "Respondendo…"}))
     consecutive_fail = 0
-    for n, qid in enumerate(ids):
+    prefs = solver.merge_prefs(ctx["prefs"])
+    # questões incompletas/ilegíveis nunca vão para a IA (a menos que o usuário peça "refazer")
+    if not only:
+        for qid in [i for i in ids if next(x for x in load(doc_id)["questions"] if x["id"] == i)["status"] != "ok"]:
+            q = next(x for x in load(doc_id)["questions"] if x["id"] == qid)
+            ans = _skipped_answer(q)
+            mutate(doc_id, lambda s, qid=qid, ans=ans: _set_q(s, qid, state="skipped", answer=ans, error=""))
+        ids = [i for i in ids if next(x for x in load(doc_id)["questions"] if x["id"] == i)["status"] == "ok"]
+    qmap = {x["id"]: x for x in load(doc_id)["questions"]}
+    todo = [qmap[i] for i in ids if not (qmap[i].get("answer") and qmap[i]["answer"].get("edited") and not only)]
+    groups = solver.plan_batches(todo, prefs) if prefs["batch"] else [[q] for q in todo]
+    done_n = total - len(todo)
+    for group in groups:
         _wait_pause(doc_id, ctl, "answering")
         if ctl["cancel"]:
             break
-        q = next(x for x in load(doc_id)["questions"] if x["id"] == qid)
-        if q.get("answer") and q["answer"].get("edited") and not only:
-            continue
-        _progress(doc_id, "answer", n, total, f"Questão {q['number']}…")
-        if q["status"] != "ok" and not only:
-            ans = _skipped_answer(q)
-            mutate(doc_id, lambda s: _set_q(s, qid, state="skipped", answer=ans, error=""))
-            continue
-        mutate(doc_id, lambda s: _set_q(s, qid, state="working"))
+        label = f"Questão {group[0]['number']}" if len(group) == 1 else f"Questões {group[0]['number']} a {group[-1]['number']}"
+        _progress(doc_id, "answer", done_n, total, label + "…")
+        for q in group:
+            mutate(doc_id, lambda s, qid=q["id"]: _set_q(s, qid, state="working"))
         try:
-            ans = solver.solve(router, q, ctx)
+            results = solver.solve_batch(router, group, ctx) if len(group) > 1 else {group[0]["id"]: solver.solve(router, group[0], ctx)}
             consecutive_fail = 0
-            mutate(doc_id, lambda s: _set_q(s, qid, state="done", answer=ans, error=""))
+            for q in group:
+                mutate(doc_id, lambda s, qid=q["id"]: _set_q(s, qid, state="done", answer=results[qid], error=""))
+            done_n += len(group)
         except (AllProvidersFailed, ValueError) as e:
             consecutive_fail += 1
             msg = _fmt_err(e)
-            mutate(doc_id, lambda s: _set_q(s, qid, state="error", error=msg))
+            for q in group:
+                mutate(doc_id, lambda s, qid=q["id"]: _set_q(s, qid, state="error", error=msg))
             if consecutive_fail >= 3 or _fatal(e):
                 _save_budget(doc_id, budget)
                 mutate(doc_id, lambda s: s.update(status="error", error="Processamento interrompido: " + msg))

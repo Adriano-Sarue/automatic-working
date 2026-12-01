@@ -17,6 +17,7 @@ class MockLLM:
 
     def __init__(self):
         self.fail_models = set()
+        self.batch_drop = set()
         self.mode = "ok"          # ok | 500 | 401 | 429
         self.delay = 0.0
         self.calls = []
@@ -71,6 +72,13 @@ class MockLLM:
                 bad = "REVISAR" in m.group(2) and "Uma revisão" not in m.group(2)
                 revs.append({"id": m.group(1), "situacao": "corrigir" if bad else "ok", "alternativa_correta": "A" if bad else None, "observacao": "teste"})
             return "```json\n" + json.dumps({"revisoes": revs}) + "\n```"
+        if "RESOLVEDOR" in system and "(LOTE)" in system:
+            out = []
+            for m in re.finditer(r"ID: (q\d+)\n(.*?)(?=\n\n=====\n\n|\Z)", user, re.S):
+                if m.group(1) in self.batch_drop:
+                    continue
+                d = self._solve(m.group(2), system); d["id"] = m.group(1); out.append(d)
+            return json.dumps({"respostas": out}, ensure_ascii=False)
         if "RESOLVEDOR" in system:
             return json.dumps(self._solve(user, system), ensure_ascii=False)
         return "OK"

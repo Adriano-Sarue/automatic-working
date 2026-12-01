@@ -18,6 +18,8 @@ DEFAULT_PREFS = {
     "writing_style": "neutro",    # neutro | didatico | objetivo | academico | descontraido
     "language": "Português do Brasil",
     "auto_review": True,
+    "batch": False,               # modo econômico: várias questões por chamada
+    "batch_size": 6,
 }
 
 LEVELS = {
@@ -80,8 +82,12 @@ def merge_prefs(p):
         out["lines"] = max(0, int(out["lines"] or 0))
     except (TypeError, ValueError):
         out["detail"], out["lines"] = 3, 0
-    for k in ("only_alternatives", "step_by_step", "explanations", "auto_review"):
+    for k in ("only_alternatives", "step_by_step", "explanations", "auto_review", "batch"):
         out[k] = bool(out[k])
+    try:
+        out["batch_size"] = min(10, max(2, int(out["batch_size"])))
+    except (TypeError, ValueError):
+        out["batch_size"] = 6
     out["custom"] = str(out["custom"] or "")[:2000]
     out["language"] = str(out["language"] or DEFAULT_PREFS["language"])[:60]
     return out
@@ -281,6 +287,73 @@ def _solve_call(router, system, user, images, prefer_other):
             # última chance: usar o texto cru como resposta, com baixa confiança
             return {"resposta": text.strip()[:3000], "alternativa": None, "confianca": 0.3,
                     "duvida": "A IA não respondeu no formato esperado; confira esta resposta."}
+
+
+SYS_BATCH_NOTE = """MODO LOTE (LOTE): você receberá VÁRIAS questões. IGNORE o formato de objeto único acima e responda SOMENTE com este JSON:
+{"respostas": [{"id": "q1", "resposta": "...", "alternativa": null, "explicacao": "...", "passos": [], "verificacao": null, "confianca": 0.0, "duvida": null}]}
+Inclua UMA entrada para CADA questão recebida, com exatamente o 'id' informado, cada campo seguindo as mesmas regras acima. Resolva cada questão de forma independente e com o mesmo cuidado."""
+
+
+def plan_batches(questions, prefs, char_budget=7000):
+    """Agrupa questões em lotes: menores quando o usuário pede respostas longas ou passo a passo."""
+    cap = 3 if (prefs["length"] == "longa" or prefs["step_by_step"]) else 8
+    size = max(1, min(int(prefs["batch_size"]), cap))
+    batches, cur, chars = [], [], 0
+    for q in questions:
+        c = len(q["statement"]) + len(q.get("context", "")) + sum(len(a["text"]) for a in q["alternatives"])
+        if cur and (len(cur) >= size or chars + c > char_budget):
+            batches.append(cur)
+            cur, chars = [], 0
+        cur.append(q)
+        chars += c
+    if cur:
+        batches.append(cur)
+    return batches
+
+
+def solve_batch(router, qs, ctx):
+    """Resolve várias questões numa só chamada. Devolve {id: resposta}. O que a IA não devolver
+    (ou vier com cálculo divergente) é refeito individualmente — nada fica sem resposta por causa do lote."""
+    from .questions import json_from_text
+    if len(qs) == 1:
+        return {qs[0]["id"]: solve(router, qs[0], ctx)}
+    prefs = merge_prefs(ctx["prefs"])
+    system = SYS_SOLVE + "\n\n" + SYS_BATCH_NOTE + "\n\nPREFERÊNCIAS DO USUÁRIO:\n" + prefs_text(prefs)
+    head = f"INSTRUÇÕES GERAIS DO DOCUMENTO: {ctx['doc_instr']}\n\n" if ctx.get("doc_instr") else ""
+    user = head + "\n\n=====\n\n".join(f"ID: {q['id']}\n" + _question_prompt(q, "", None) for q in qs)
+    images, seen = [], set()
+    for q in qs:
+        for im in _page_images(q, ctx.get("pages"), ctx["workdir"]):
+            if hash(im) not in seen and len(images) < 3:
+                seen.add(hash(im))
+                images.append(im)
+    data = None
+    for attempt in range(2):
+        try:
+            try:
+                text = router.complete(system, user, images or None)
+            except AllProvidersFailed as e:
+                if images and any(k == "vision" for _, k, _ in e.failures):
+                    images = []
+                    text = router.complete(system, user, None)
+                else:
+                    raise
+            data = json_from_text(text)
+            break
+        except ValueError:
+            user += "\n\nATENÇÃO: responda SOMENTE com o JSON pedido, completo e válido."
+    items = {}
+    for it in (data or {}).get("respostas", []) if isinstance(data, dict) else []:
+        if isinstance(it, dict) and it.get("id"):
+            items[str(it["id"])] = it
+    out = {}
+    for q in qs:
+        it = items.get(q["id"])
+        a = _parse_answer(q, it, prefs, router) if it else None
+        if a is None or a["verification"]["status"] == "divergente" or (not a["raw"] and not a["letter"]):
+            a = solve(router, q, ctx)         # refaz sozinha: lote incompleto ou cálculo divergente
+        out[q["id"]] = a
+    return out
 
 
 def review(router, questions, ctx, should_stop=None, progress=None):
