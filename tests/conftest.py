@@ -16,6 +16,7 @@ class MockLLM:
     do sistema (não mede a qualidade das respostas de uma IA real)."""
 
     def __init__(self):
+        self.fail_models = set()
         self.mode = "ok"          # ok | 500 | 401 | 429
         self.delay = 0.0
         self.calls = []
@@ -36,6 +37,10 @@ class MockLLM:
                 outer.calls.append(req)
                 if outer.delay:
                     time.sleep(outer.delay)
+                if req.get("model") in outer.fail_models:
+                    self.send_response(503); self.send_header("Content-Type", "application/json"); self.end_headers()
+                    self.wfile.write(json.dumps({"error": {"message": "This model is currently experiencing high demand."}}).encode())
+                    return
                 if req.get("model") == "modelo-velho":
                     self.send_response(404); self.send_header("Content-Type", "application/json"); self.end_headers()
                     self.wfile.write(json.dumps({"error": {"message": "The model `modelo-velho` does not exist or you do not have access to it."}}).encode())

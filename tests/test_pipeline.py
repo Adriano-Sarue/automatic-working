@@ -275,3 +275,12 @@ def test_pick_model_prefers_text_models():
     g = ["whisper-large-v3", "openai/gpt-oss-120b", "openai/gpt-oss-safeguard-20b", "openai/gpt-oss-20b", "qwen/qwen3.8-27b"]
     assert providers.pick_model("groq", g) == "openai/gpt-oss-120b"
     assert providers.pick_model("openrouter", ["a/b", "x/llama:free"]) == "x/llama:free"
+
+
+def test_overloaded_model_falls_back_to_other_model_same_provider(cl, env, monkeypatch):
+    from app import providers
+    monkeypatch.setattr(providers, "_sleep", lambda s: None)
+    env.fail_models = {"mock-model"}                       # 503 "alta demanda" só neste modelo
+    r = providers.Router(allowed=["local"])
+    assert r.complete("RESOLVEDOR", "oi") and r.last_model == "mock-vision" and r.last_provider == "local"
+    assert config.load()["providers"]["local"]["model"] == "mock-model"      # configuração do usuário NÃO é alterada

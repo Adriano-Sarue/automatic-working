@@ -194,7 +194,7 @@ def call_provider(pid, pcfg, system, user, images=None, max_tokens=2048, tempera
             last = e
             if not e.retryable or attempt == 2:
                 raise
-            wait = getattr(e, "retry_after", None) or (2 ** attempt * 2)
+            wait = getattr(e, "retry_after", None) or (4, 12)[min(attempt, 1)]
             if e.kind == "rate" and wait > 20:   # cota esgotada: melhor trocar de IA
                 raise
             _sleep(min(wait, 20))
@@ -233,7 +233,7 @@ def _version(name):
     return float(m[0]) if m else 0.0
 
 
-def pick_model(pid, ids, current=""):
+def pick_model(pid, ids, current="", prefer_light=False):
     """Escolhe, entre os modelos que o provedor lista, um adequado para responder questões."""
     ok = [i for i in ids if i != current and not _BAD.search(i)]
     if pid == "openrouter":
@@ -242,6 +242,10 @@ def pick_model(pid, ids, current=""):
         return None
     prefs = {"gemini": ("flash",), "groq": ("gpt-oss-120b", "gpt-oss-20b", "llama"), "claude": ("haiku", "sonnet"),
              "openai": ("mini",), "deepseek": ("chat",), "openrouter": ("llama", "gemini", "deepseek", "qwen"), "local": ("",)}.get(pid, ("",))
+    if prefer_light:
+        light = [i for i in ok if re.search(r"lite|mini|small|8b|20b|haiku|flash", i)]
+        if light:
+            return sorted(light, key=lambda x: (0 if re.search(r"lite|mini|small|8b|20b|haiku", x) else 1, -_version(x), len(x)))[0]
     for key in prefs:
         cand = [i for i in ok if key in i and (pid != "gemini" or "lite" not in i)] or [i for i in ok if key in i]
         if cand:
@@ -341,6 +345,17 @@ class Router:
                         return text
                     except LLMError as e2:
                         e = e2
+                if e.kind in ("server", "rate"):
+                    try:                                  # modelo sobrecarregado: tenta outro modelo do mesmo provedor
+                        alt = pick_model(pid, list_models(pid, pcfg), pcfg["model"], prefer_light=True)
+                        if alt:
+                            text, tin, tout = call_provider(pid, dict(pcfg, model=alt), system, user, images,
+                                                            max_tokens or lim["max_output_tokens"], temperature)
+                            config.add_usage(pid, tin, tout)
+                            self.last_provider, self.last_model = pid, alt
+                            return text
+                    except LLMError:
+                        pass
                 failures.append((label, e.kind, str(e)))
                 if e.kind in ("auth", "quota"):
                     self._cooldown[(storage.current_uid(), pid)] = time.time() + 600
