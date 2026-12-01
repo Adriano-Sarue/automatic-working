@@ -18,6 +18,8 @@ class MockLLM:
     def __init__(self):
         self.fail_models = set()
         self.batch_drop = set()
+        self.empty_first = 0
+        self.truncate_extract = False
         self.mode = "ok"          # ok | 500 | 401 | 429
         self.delay = 0.0
         self.calls = []
@@ -52,6 +54,11 @@ class MockLLM:
                     self.wfile.write(json.dumps({"error": {"message": "falha simulada"}}).encode())
                     return
                 text = outer.answer(req)
+                if outer.empty_first > 0:
+                    outer.empty_first -= 1
+                    text = ""
+                elif outer.truncate_extract and "EXTRATOR_DE_QUESTOES" in req["messages"][0]["content"]:
+                    text = text[: int(len(text) * 0.8)]
                 body = json.dumps({"choices": [{"message": {"content": text}}], "usage": {"prompt_tokens": 10, "completion_tokens": 5}}).encode()
                 self.send_response(200); self.send_header("Content-Type", "application/json"); self.end_headers(); self.wfile.write(body)
 

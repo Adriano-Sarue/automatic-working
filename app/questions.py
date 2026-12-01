@@ -65,17 +65,50 @@ def json_from_text(text: str):
     raise ValueError("JSON incompleto")
 
 
+def salvage_questions(text):
+    """Resposta cortada no meio: aproveita as questões que vieram completas."""
+    i = text.find('"questoes"')
+    k = text.find("[", i) if i != -1 else -1
+    if k == -1:
+        raise ValueError("sem lista de questões")
+    dec, pos, out = json.JSONDecoder(), k + 1, []
+    while True:
+        b = text.find("{", pos)
+        if b == -1:
+            break
+        try:
+            obj, end = dec.raw_decode(text, b)
+        except ValueError:
+            break
+        out.append(obj)
+        pos = end
+    if not out:
+        raise ValueError("nenhuma questão completa")
+    return {"instrucoes_documento": "", "questoes": out}
+
+
 def ask_json(router, system, user, images=None, retries=1, max_tokens=None):
-    """Chama a IA e garante JSON; se vier inválido, pede uma vez para corrigir."""
-    text = router.complete(system, user, images, max_tokens=max_tokens)
+    """Chama a IA e garante JSON. Se vier vazio/cortado/inválido: aproveita o que der e refaz com limite maior."""
+    mt = max_tokens
+    text = router.complete(system, user, images, max_tokens=mt)
     for attempt in range(retries + 1):
         try:
             return json_from_text(text)
         except ValueError:
+            if '"questoes"' in text:
+                try:
+                    return salvage_questions(text)
+                except ValueError:
+                    pass
             if attempt == retries:
-                raise ValueError("A IA respondeu em formato inválido.")
-            text = router.complete(system, user + "\n\nATENÇÃO: sua resposta anterior não era um JSON válido. "
-                                   "Responda novamente SOMENTE com o JSON pedido.", images, max_tokens=max_tokens)
+                snippet = " ".join(text.split())[:120]
+                raise ValueError("A IA respondeu em formato inválido" + (f" (início da resposta: “{snippet}”)" if snippet else
+                                 " (resposta vazia: modelos de raciocínio podem gastar o limite 'pensando'; aumente o tamanho máximo "
+                                 "de resposta em Configurações ou use outro modelo)") + ".")
+            mt = min(16000, (mt or 4096) * 2)
+            text = router.complete(system, user + "\n\nATENÇÃO: sua resposta anterior estava vazia, cortada ou inválida. "
+                                   "Responda novamente SOMENTE com o JSON pedido, completo e válido, sem pensar em voz alta.",
+                                   images, max_tokens=mt)
 
 
 def build_chunks(pages, vision_ok):

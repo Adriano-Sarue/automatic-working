@@ -392,3 +392,43 @@ def test_auto_consent_is_opt_in(cl, env):
     assert cl.post(f"/api/docs/{d['id']}/analyze", json={"auto": True, "prefs": {"auto_review": False}}).status_code == 200
     assert wait(cl, d["id"], states=("done", "error"))["status"] == "done"
     assert wait(cl, d["id"])["status"] == "done"
+
+
+def test_empty_ai_response_is_retried_with_more_tokens(cl, env):
+    env.empty_first = 1                                      # modelo de raciocínio "gastou tudo pensando": vazio
+    d = upload(cl, "vazio.txt", SAMPLE.encode())
+    cl.post(f"/api/docs/{d['id']}/analyze", json={"consent": True})
+    st = wait(cl, d["id"])
+    assert st["status"] == "analyzed" and len(st["questions"]) == 5
+    assert env.calls[1]["max_tokens"] == 2 * env.calls[0]["max_tokens"]
+
+
+def test_truncated_json_is_salvaged(cl, env):
+    env.truncate_extract = True                              # resposta cortada no meio
+    d = upload(cl, "cortado.txt", SAMPLE.encode())
+    cl.post(f"/api/docs/{d['id']}/analyze", json={"consent": True})
+    st = wait(cl, d["id"])
+    assert st["status"] == "analyzed" and len(st["questions"]) >= 3        # aproveitou as completas
+
+
+def test_invalid_format_error_explains_why(cl, env):
+    env.empty_first = 5
+    d = upload(cl, "vazio2.txt", SAMPLE.encode())
+    cl.post(f"/api/docs/{d['id']}/analyze", json={"consent": True})
+    st = wait(cl, d["id"])
+    assert st["status"] == "error" and "resposta vazia" in st["error"] and "Configurações" in st["error"]
+
+
+def test_groq_gpt_oss_gets_low_reasoning(monkeypatch):
+    from app import providers
+    seen = {}
+
+    class R:
+        status_code = 200
+        headers = {}
+        text = ""
+        def json(self): return {"choices": [{"message": {"content": "ok"}}]}
+    monkeypatch.setattr(providers.requests, "post", lambda url, headers=None, json=None, timeout=None: seen.update(p=json) or R())
+    cfg = {"api_key": "gsk_x" * 5, "model": "openai/gpt-oss-120b", "base_url": "https://api.groq.com/openai/v1", "vision": "auto"}
+    providers.call_provider("groq", cfg, "s", "u")
+    assert seen["p"]["reasoning_effort"] == "low"

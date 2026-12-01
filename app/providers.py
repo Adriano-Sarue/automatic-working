@@ -126,7 +126,16 @@ def _call_openai(pid, pcfg, system, user, images, max_tokens, temperature, timeo
     if pid == "openrouter":
         headers["X-Title"] = "Automatic Study System"
     payload = {"model": pcfg["model"], "messages": msgs, "temperature": temperature, "max_tokens": max_tokens}
-    j = _post(base + "/chat/completions", headers, payload, key, timeout)
+    if pid == "groq" and "gpt-oss" in pcfg["model"]:
+        payload["reasoning_effort"] = "low"        # modelo de raciocínio: pensa menos e sobra espaço para a resposta
+    try:
+        j = _post(base + "/chat/completions", headers, payload, key, timeout)
+    except LLMError as e:
+        if "reasoning" in str(e).lower() and "reasoning_effort" in payload:
+            payload.pop("reasoning_effort")
+            j = _post(base + "/chat/completions", headers, payload, key, timeout)
+        else:
+            raise
     try:
         text = j["choices"][0]["message"]["content"] or ""
     except (KeyError, IndexError, TypeError):

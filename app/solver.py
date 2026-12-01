@@ -279,8 +279,9 @@ def _solve_call(router, system, user, images, prefer_other):
     try:
         return json_from_text(text)
     except ValueError:
-        text = router.complete(system, user + "\n\nATENÇÃO: responda SOMENTE com o JSON pedido, válido.", images or None,
-                               prefer_other_than=prefer_other)
+        from . import config
+        text = router.complete(system, user + "\n\nATENÇÃO: responda SOMENTE com o JSON pedido, válido e completo.", images or None,
+                               max_tokens=min(16000, config.load()["limits"]["max_output_tokens"] * 2), prefer_other_than=prefer_other)
         try:
             return json_from_text(text)
         except ValueError:
@@ -342,6 +343,7 @@ def solve_batch(router, qs, ctx):
             break
         except ValueError:
             user += "\n\nATENÇÃO: responda SOMENTE com o JSON pedido, completo e válido."
+            big = True
     items = {}
     for it in (data or {}).get("respostas", []) if isinstance(data, dict) else []:
         if isinstance(it, dict) and it.get("id"):
