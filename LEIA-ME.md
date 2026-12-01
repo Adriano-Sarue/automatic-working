@@ -76,6 +76,10 @@ Depois: cole a chave → **Testar conexão** → marque **Habilitada** → escol
 
 ---
 
+### Modo automático e leitor de imagens
+- **Modo automático** (⚙ Configurações → *Automático*): ao anexar o arquivo, o sistema identifica as questões e responde tudo sozinho, usando o estilo salvo em *Personalizar respostas*. Marcando também *Autorizar de antemão o envio*, ele não pergunta a cada documento (só marque se confia nas IAs habilitadas).
+- **Leitor de imagens (OCR) local:** instalado automaticamente pelo `INICIAR.bat` (opcional; precisa de Python 3.12 ou 3.11 na maioria dos casos). Com ele, IAs que só leem texto (Groq `gpt-oss`, DeepSeek, OpenRouter sem visão, modelo local) também resolvem prints e PDFs digitalizados: a imagem vira texto no seu PC e só o texto é enviado. Limitações: perde alguns acentos, não entende figuras/gráficos e manuscrito. Se a IA com visão (Gemini) falhar por cota ou sobrecarga, o programa usa o OCR automaticamente.
+
 ## 4. Segurança e privacidade
 
 - O programa só aceita conexões do **seu próprio computador** (`127.0.0.1`) e bloqueia pedidos de outros sites.

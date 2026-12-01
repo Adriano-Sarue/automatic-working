@@ -7,7 +7,7 @@ from pathlib import Path
 
 from flask import Flask, jsonify, request, send_file, send_from_directory, session
 
-from . import auth, config, docs, export, extract, providers, security, storage
+from . import auth, config, docs, export, extract, ocr, providers, security, storage
 from .providers import LLMError
 
 STATIC = Path(__file__).resolve().parent / "static"
@@ -328,7 +328,8 @@ def create_app():
     def analyze(doc_id):
         check_id(doc_id)
         b = body()
-        docs.start_analyze(doc_id, bool(b.get("consent")), local=bool(b.get("local")))
+        docs.start_analyze(doc_id, bool(b.get("consent")), local=bool(b.get("local")),
+                           auto_prefs=(b.get("prefs") or {}) if b.get("auto") else None)
         return jsonify(docs.public(docs.load(doc_id)))
 
     @app.post("/api/docs/<doc_id>/answer")
@@ -382,7 +383,9 @@ def create_app():
     # ---------------- configurações ----------------
     @app.get("/api/settings")
     def get_settings():
-        return jsonify(config.public_view(config.load()))
+        out = config.public_view(config.load())
+        out["ocr"] = ocr.available()
+        return jsonify(out)
 
     @app.put("/api/settings")
     @guarded

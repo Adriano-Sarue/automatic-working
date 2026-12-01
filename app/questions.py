@@ -3,6 +3,8 @@ import json
 import re
 
 from . import extract as ex
+from . import ocr
+from .providers import AllProvidersFailed
 
 CHUNK_CHARS = 9000
 CHUNK_PAGES = 5   # no máximo de páginas com imagem por chamada
@@ -78,13 +80,13 @@ def ask_json(router, system, user, images=None, retries=1, max_tokens=None):
 
 def build_chunks(pages, vision_ok):
     """Agrupa páginas em blocos: (texto_com_marcadores, [caminhos_de_imagem])"""
-    chunks, cur_text, cur_imgs, cur_pages, size = [], [], [], 0, 0
+    chunks, cur_text, cur_imgs, cur_pages, size = [], [], [], [], 0
 
     def flush():
         nonlocal cur_text, cur_imgs, cur_pages, size
         if cur_text:
-            chunks.append(("\n".join(cur_text), cur_imgs))
-        cur_text, cur_imgs, cur_pages, size = [], [], 0, 0
+            chunks.append(("\n".join(cur_text), cur_imgs, cur_pages))
+        cur_text, cur_imgs, cur_pages, size = [], [], [], 0
 
     for p in pages:
         imgs = []
@@ -99,6 +101,7 @@ def build_chunks(pages, vision_ok):
             flush()
         cur_text.append(block)
         cur_imgs += imgs
+        cur_pages.append(p)
         size += len(block)
     flush()
     return chunks
@@ -150,18 +153,34 @@ def normalize_question(raw, i):
     }
 
 
+def _ocr_pages(pages, workdir, progress):
+    """Preenche o texto das páginas digitalizadas com OCR local (sem enviar nada à internet)."""
+    out = []
+    for i, p in enumerate(pages):
+        if p.get("scanned") and not p["text"].strip() and p.get("image"):
+            if progress:
+                progress(0, 1)
+            txt = ocr.ocr_image(workdir / p["image"])
+            p = dict(p, text=(ocr.NOTE + "\n" + txt) if txt.strip() else "", ocr=True)
+        out.append(p)
+    return out
+
+
 def identify(router, pages, workdir, vision_ok, progress=None, should_stop=None):
     """Percorre o documento em blocos e devolve (instruções_do_documento, questões)."""
-    blind = [p["n"] for p in pages if p.get("scanned") and not p["text"].strip() and p.get("image")]
+    blind = [p for p in pages if p.get("scanned") and not p["text"].strip() and p.get("image")]
     if blind and not vision_ok:
-        if len(blind) == len(pages):
-            raise ValueError("Este arquivo é uma imagem/documento digitalizado e nenhuma das IAs autorizadas lê imagens "
-                             "(o modelo atual não lê imagens). Habilite Gemini, Groq (modelo llama-4), Claude, ChatGPT ou um "
-                             "modelo local com visão em 'Configurações de IA'.")
-        pages = [p for p in pages if p["n"] not in blind]   # segue só com as páginas que têm texto
+        if ocr.available():                      # nenhuma IA autorizada lê imagens: lê localmente (OCR)
+            pages = _ocr_pages(pages, workdir, progress)
+        elif len(blind) == len(pages):
+            raise ValueError("Este arquivo é uma imagem/documento digitalizado e nenhuma das IAs autorizadas lê imagens. "
+                             "Habilite uma IA com visão (Gemini, Claude, ChatGPT, modelo local com visão) em 'Configurações de IA', "
+                             "ou instale o leitor de imagens local (veja o LEIA-ME, seção 'Leitor de imagens').")
+        else:
+            pages = [p for p in pages if p not in blind]   # segue só com as páginas que têm texto
     chunks = build_chunks(pages, vision_ok)
     found, instr = [], []
-    for ci, (text, img_paths) in enumerate(chunks):
+    for ci, (text, img_paths, chunk_pages) in enumerate(chunks):
         if should_stop and should_stop():
             break
         if progress:
@@ -170,7 +189,15 @@ def identify(router, pages, workdir, vision_ok, progress=None, should_stop=None)
         user = f"Trecho {ci + 1} de {len(chunks)} do documento:\n\n{text}"
         if images:
             user += f"\n\n({len(images)} imagem(ns) anexada(s): páginas/figuras do trecho.)"
-        data = ask_json(router, SYS_EXTRACT, user, images or None, max_tokens=6000)
+        try:
+            data = ask_json(router, SYS_EXTRACT, user, images or None, max_tokens=6000)
+        except AllProvidersFailed:
+            if not (images and ocr.available()):
+                raise
+            # as IAs com visão falharam (cota/sobrecarga): tenta de novo só com texto lido localmente (OCR)
+            ocr_pages = _ocr_pages(chunk_pages, workdir, None)
+            text2 = "\n".join(f"[PÁGINA {p['n']}]\n{p['text'].strip()}" for p in ocr_pages)
+            data = ask_json(router, SYS_EXTRACT, f"Trecho {ci + 1} de {len(chunks)} do documento:\n\n{text2}", None, max_tokens=6000)
         if data.get("instrucoes_documento"):
             instr.append(str(data["instrucoes_documento"]).strip())
         found += [q for q in (data.get("questoes") or []) if isinstance(q, dict)]

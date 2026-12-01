@@ -79,6 +79,7 @@ DEFAULT_SETTINGS = {
     "primary": "groq",
     "fallback_order": ["gemini", "openrouter", "local", "deepseek", "claude", "openai"],
     "allow_paid": False,
+    "auto_consent": False,     # autoriza de antemão o envio às IAs habilitadas (opt-in explícito do usuário)
     "limits": DEFAULT_LIMITS,
     "retention_days": 7,
 }
@@ -207,6 +208,8 @@ def update(patch: dict) -> dict:
             cfg["fallback_order"] = [p for p in patch["fallback_order"] if p in CATALOG]
         if "allow_paid" in patch:
             cfg["allow_paid"] = bool(patch["allow_paid"])
+        if "auto_consent" in patch:
+            cfg["auto_consent"] = bool(patch["auto_consent"])
         lim = patch.get("limits") or {}
         for k, dflt in DEFAULT_LIMITS.items():
             if k in lim:

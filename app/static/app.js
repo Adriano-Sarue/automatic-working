@@ -43,7 +43,7 @@ const STATUS = { uploaded: ["Anexado", ""], analyzing: ["Identificando questões
 const TYPES = { objetiva: "objetiva", discursiva: "discursiva", calculo: "cálculo", verdadeiro_falso: "V ou F", completar: "completar", outra: "outra" };
 
 /* ===== estado ===== */
-const S = { mode: "local", user: null, doc: null, docs: [], prefs: loadPrefs(), prefsConfirmed: {}, poll: null, lastSig: "", settings: null };
+const S = { auto: (function () { try { return localStorage.getItem("auto") === "1"; } catch (e) { return false; } })(), mode: "local", user: null, doc: null, docs: [], prefs: loadPrefs(), prefsConfirmed: {}, poll: null, lastSig: "", settings: null };
 function loadPrefs() {
   try { return Object.assign({ length: "media", custom: "", register: "natural", only_alternatives: false, step_by_step: false, explanations: true,
     level: "medio", lines: 0, detail: 3, writing_style: "neutro", language: "Português do Brasil", auto_review: true, batch: true }, JSON.parse(localStorage.getItem("prefs") || "{}")); }
@@ -108,7 +108,7 @@ async function upload(file) {
   try {
     S.doc = await api("/api/docs", { method: "POST", body: fd });
     S.lastSig = ""; await renderDoc(true); refreshHistory();
-    identify();   // já pede a autorização e identifica as questões
+    identify(S.auto);   // pede a autorização, identifica as questões e (modo automático) já responde tudo
   } catch (e) { toast(e.message, true); }
 }
 
@@ -150,11 +150,13 @@ function askConsent(info, opts) {
 }
 
 /* ===== ações ===== */
-async function identify() {
+async function identify(auto) {
   if (!S.doc) return;
   if (S.doc.questions.length && !confirm("Identificar de novo apaga as respostas atuais. Continuar?")) return;
+  auto = auto === true;
+  if (auto) S.prefsConfirmed[S.doc.id] = true;
   try {
-    const r = await withConsent(c => api(`/api/docs/${S.doc.id}/analyze`, { method: "POST", body: { consent: c } }), { allowLocal: true });
+    const r = await withConsent(c => api(`/api/docs/${S.doc.id}/analyze`, { method: "POST", body: { consent: c, auto: auto, prefs: S.prefs } }), { allowLocal: !auto });
     if (r === "local") await api(`/api/docs/${S.doc.id}/analyze`, { method: "POST", body: { local: true } });
     if (r) kick();
   } catch (e) { toast(e.message, true); }
@@ -320,6 +322,8 @@ async function openSettings() {
     if (paid.checked && !confirm("ATENÇÃO: serviços pagos (Claude, ChatGPT, DeepSeek e modelos pagos do OpenRouter) são cobrados por uso diretamente pelo provedor, no seu cartão/saldo. Este programa não controla o valor cobrado. Deseja permitir o uso de serviços pagos?")) paid.checked = false;
     draft.allow_paid = paid.checked;
   });
+  const autoBox = h("input", { type: "checkbox", checked: S.auto, onchange: e => { S.auto = e.target.checked; try { localStorage.setItem("auto", S.auto ? "1" : "0"); } catch (x) {} } });
+  const consentBox = h("input", { type: "checkbox", checked: !!cfg.auto_consent });
   const lim = cfg.limits;
   const li = (k, label) => h("label", { class: "fl" }, label, h("input", { class: "field", type: "number", min: 1, value: lim[k], oninput: e => lim[k] = parseInt(e.target.value || "1", 10) }));
   const ret = h("input", { class: "field", type: "number", min: 0, value: cfg.retention_days, oninput: e => cfg.retention_days = parseInt(e.target.value || "0", 10) });
@@ -340,6 +344,10 @@ async function openSettings() {
   const body = [
     h("div", { class: "alert info" }, (S.mode === "saas" ? "Suas chaves ficam criptografadas no servidor, só na sua conta, e nunca são mostradas de novo. " : "Suas chaves ficam salvas só neste computador (pasta “dados”) e nunca são mostradas de novo. ") + "Priorize as opções gratuitas (Groq, Gemini, OpenRouter “:free”). A ordem abaixo é a ordem do fallback automático: se a principal falhar, o programa tenta a seguinte."),
     listBox,
+    h("div", { class: "sec-title" }, "Automático"),
+    h("label", { class: "switch" }, autoBox, "Modo automático: ao anexar um arquivo, identificar as questões e responder tudo sozinho (usa o estilo salvo em “Personalizar respostas”)"),
+    h("label", { class: "switch" }, consentBox, "Autorizar de antemão o envio para as IAs habilitadas (não perguntar a cada documento). Só marque se você confia nas IAs listadas."),
+    h("div", { class: "muted" }, cfg.ocr ? "✓ Leitor de imagens local (OCR) instalado: IAs que só leem texto também resolvem prints e digitalizados (com pequenas perdas de acento)." : "Leitor de imagens local (OCR) não instalado: prints e digitalizados só funcionam com IA que lê imagens (Gemini, Claude, ChatGPT…). Veja o LEIA-ME, seção “Leitor de imagens”."),
     h("div", { class: "sec-title" }, "Cobranças"),
     h("label", { class: "switch" }, paid, "Permitir serviços PAGOS (por padrão ficam bloqueados — nada é cobrado sem esta autorização)"),
     h("div", { class: "sec-title" }, "Limites de consumo"),
@@ -353,7 +361,7 @@ async function openSettings() {
     h("div", {}, h("button", { class: "btn danger sm", onclick: clearAll }, "Apagar todos os documentos e histórico agora")),
   ];
   const save = h("button", { class: "btn primary", onclick: async () => {
-    try { await saveProviders(draft, false, { limits: lim, retention_days: cfg.retention_days }); toast("Configurações salvas."); closeModal(); refreshUsage(); }
+    try { await saveProviders(draft, false, { limits: lim, retention_days: cfg.retention_days, auto_consent: consentBox.checked }); toast("Configurações salvas."); closeModal(); refreshUsage(); }
     catch (e) { toast(e.message, true); }
   } }, "Salvar");
   modal("Configurações de IA", body, [h("button", { class: "btn", onclick: closeModal }, "Fechar"), save], true);
@@ -482,7 +490,7 @@ $("#btnPause").onclick = pauseResume;
 $("#btnReview").onclick = reviewAll;
 $("#btnSettings").onclick = openSettings;
 $("#btnClearAll").onclick = clearAll;
-$("#btnIdentify").onclick = identify;
+$("#btnIdentify").onclick = () => identify(false);
 $("#btnCancel").onclick = async () => { try { await api(`/api/docs/${S.doc.id}/cancel`, { method: "POST", body: {} }); toast("Cancelando…"); } catch (e) { toast(e.message, true); } };
 $("#btnDownload").onclick = e => { e.stopPropagation(); $("#dlMenu").classList.toggle("open"); };
 document.addEventListener("click", () => $("#dlMenu").classList.remove("open"));

@@ -1,8 +1,8 @@
 FROM python:3.12-slim
 ENV PYTHONUNBUFFERED=1 PIP_NO_CACHE_DIR=1 APP_MODE=saas PORT=8000 AUTOSOLVER_DATA=/data TRUST_PROXY=1
 WORKDIR /app
-COPY requirements.txt .
-RUN pip install -r requirements.txt gunicorn
+COPY requirements.txt requirements-ocr.txt ./
+RUN pip install -r requirements.txt gunicorn && (pip install -r requirements-ocr.txt || echo 'OCR opcional não instalado')
 COPY . .
 RUN useradd -m appuser && mkdir -p /data && chown -R appuser /data /app
 USER appuser

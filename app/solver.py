@@ -245,7 +245,7 @@ def solve(router, q, ctx, hint=None, prefer_other=None, retry_math=True):
         try:
             data = _solve_call(router, system, user, images, prefer_other)
         except AllProvidersFailed as e:
-            if images and all(k in ("vision", "paid", "cooldown") for _, k, _ in e.failures) and any(k == "vision" for _, k, _ in e.failures):
+            if images and any(k == "vision" for _, k, _ in e.failures):
                 data = _solve_call(router, system, user, [], prefer_other)
                 data["duvida"] = ((data.get("duvida") or "") + " (a IA configurada não lê imagens; a figura da questão não foi analisada)").strip()
             else:

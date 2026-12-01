@@ -97,13 +97,15 @@ def test_pdf_inplace_export(cl):
     assert annots, "esperava destaque da alternativa correta"
 
 
-def test_image_flow_needs_vision_and_reports_it(cl, env):
+def test_image_flow_needs_vision_and_reports_it(cl, env, monkeypatch):
+    from app import ocr
+    monkeypatch.setattr(ocr, "available", lambda: False)      # sem leitor local instalado
     from PIL import Image
     buf = io.BytesIO(); Image.new("RGB", (400, 300), "white").save(buf, "PNG")
     d = upload(cl, "print.png", buf.getvalue())
     assert cl.post(f"/api/docs/{d['id']}/analyze", json={"consent": True}).status_code == 200
     st = wait(cl, d["id"])
-    assert st["status"] == "error" and "não lê imagens" in st["error"]       # erro claro, sem inventar
+    assert st["status"] == "error" and "nenhuma das IAs autorizadas lê imagens" in st["error"]       # erro claro, sem inventar
     config.update({"providers": {"local": {"vision": "yes"}}})
     assert cl.post(f"/api/docs/{d['id']}/analyze", json={"consent": True}).status_code == 200
     st = wait(cl, d["id"])
@@ -318,3 +320,75 @@ def test_batch_smaller_when_long_answers():
     short = solver.plan_batches(qs, solver.merge_prefs({"batch": True, "batch_size": 8}))
     longa = solver.plan_batches(qs, solver.merge_prefs({"batch": True, "batch_size": 8, "length": "longa"}))
     assert [len(b) for b in short] == [8, 4] and max(len(b) for b in longa) == 3
+
+
+def _quiz_png():
+    from PIL import Image, ImageDraw, ImageFont
+    f = ImageFont.truetype("/home/user/automatic-working/app/fonts/DejaVuSans.ttf", 24)
+    im = Image.new("RGB", (900, 260), "white"); d = ImageDraw.Draw(im)
+    for i, l in enumerate(["1. Qual e o planeta mais proximo do Sol?", "A) Venus", "B) Mercurio (certa)", "C) Terra"]):
+        d.text((30, 20 + i * 50), l, fill="black", font=f)
+    buf = io.BytesIO(); im.save(buf, "PNG")
+    return buf.getvalue()
+
+
+def test_ocr_bridge_lets_text_only_ai_solve_images(cl, env, monkeypatch):
+    """IA que só lê texto + imagem: o OCR local converte em texto e a IA responde (nenhuma imagem é enviada)."""
+    from app import ocr
+    monkeypatch.setattr(ocr, "available", lambda: True)
+    monkeypatch.setattr(ocr, "ocr_image", lambda p: "1. Qual e o planeta mais proximo do Sol?\nA) Venus\nB) Mercurio (certa)\nC) Terra")
+    d = upload(cl, "print.png", _quiz_png())
+    cl.post(f"/api/docs/{d['id']}/analyze", json={"consent": True})
+    st = wait(cl, d["id"])
+    assert st["status"] == "analyzed" and len(st["questions"]) == 1
+    assert not any(isinstance(m["content"], list) for c in env.calls for m in c["messages"])      # nada de imagem enviada
+    assert "OCR" in env.calls[0]["messages"][1]["content"]                                        # a IA é avisada
+    cl.post(f"/api/docs/{d['id']}/answer", json={"prefs": {"auto_review": False}, "consent": True})
+    st = wait(cl, d["id"])
+    assert st["questions"][0]["answer"]["letter"] == "B"
+
+
+def test_ocr_fallback_when_vision_ai_fails(cl, env, monkeypatch):
+    """IA com visão cai (503): em vez de falhar, usa OCR e as outras IAs de texto assumem."""
+    from app import ocr
+    from conftest import MockLLM
+    import app.providers as P
+    monkeypatch.setattr(P, "_sleep", lambda s: None)
+    monkeypatch.setattr(ocr, "available", lambda: True)
+    monkeypatch.setattr(ocr, "ocr_image", lambda p: "1. Qual e o planeta mais proximo do Sol?\nA) Venus\nB) Mercurio (certa)")
+    bad = MockLLM(); bad.mode = "503"
+    config.update({"primary": "groq", "providers": {"groq": {"enabled": True, "api_key": "gsk_fakefakefakefake", "base_url": bad.url,
+                   "model": "gemini-vision", "vision": "yes"}, "local": {"vision": "no"}}, "fallback_order": ["local"]})
+    d = upload(cl, "p2.png", _quiz_png())
+    cl.post(f"/api/docs/{d['id']}/analyze", json={"consent": True})
+    st = wait(cl, d["id"])
+    assert st["status"] == "analyzed" and len(st["questions"]) == 1
+    bad.srv.shutdown()
+
+
+def test_real_ocr_reads_portuguese_screenshot():
+    pytest = __import__("pytest")
+    pytest.importorskip("rapidocr_onnxruntime")
+    import tempfile, pathlib
+    from app import ocr
+    p = pathlib.Path(tempfile.mkdtemp()) / "q.png"
+    p.write_bytes(_quiz_png())
+    txt = ocr.ocr_image(p).lower()
+    assert "planeta" in txt and "mercurio" in txt and "b)" in txt.replace(" ", "")
+
+
+def test_auto_mode_identifies_and_answers_by_itself(cl, env):
+    d = upload(cl, "auto.txt", SAMPLE.encode())
+    r = cl.post(f"/api/docs/{d['id']}/analyze", json={"consent": True, "auto": True, "prefs": {"auto_review": False}})
+    assert r.status_code == 200
+    st = wait(cl, d["id"], states=("done", "error"))                    # um único clique: chega direto em "respondido"
+    assert st["status"] == "done" and st["questions"][0]["answer"]["letter"] == "B"
+
+
+def test_auto_consent_is_opt_in(cl, env):
+    d = upload(cl, "ac.txt", SAMPLE.encode())
+    assert cl.post(f"/api/docs/{d['id']}/analyze", json={}).status_code == 428          # padrão: pergunta sempre
+    cl.put("/api/settings", json={"auto_consent": True})
+    assert cl.post(f"/api/docs/{d['id']}/analyze", json={"auto": True, "prefs": {"auto_review": False}}).status_code == 200
+    assert wait(cl, d["id"], states=("done", "error"))["status"] == "done"
+    assert wait(cl, d["id"])["status"] == "done"

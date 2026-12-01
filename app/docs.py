@@ -168,8 +168,8 @@ def ensure_consent(doc_id, consent_flag: bool):
     have = (st.get("consent") or {}).get("providers", [])
     if all(p in have for p in chain) and chain:
         return have
-    if consent_flag:
-        mutate(doc_id, lambda s: s.__setitem__("consent", {"providers": chain, "ts": time.time()}))
+    if consent_flag or (chain and cfg.get("auto_consent")):
+        mutate(doc_id, lambda s: s.__setitem__("consent", {"providers": chain, "ts": time.time(), "auto": not consent_flag}))
         return chain
     raise NeedConsent(consent_info(doc_id))
 
@@ -227,15 +227,18 @@ def _fmt_err(e):
 
 
 # ------------------------------------------------------------------ análise (identificar questões)
-def start_analyze(doc_id, consent: bool, local: bool = False):
+def start_analyze(doc_id, consent: bool, local: bool = False, auto_prefs=None):
+    """auto_prefs != None → modo automático: depois de identificar, já responde tudo."""
     if is_busy(doc_id):
         raise Busy("Este documento já está sendo processado.")
     if not local:
         ensure_consent(doc_id, consent)
-    _start(doc_id, _run_analyze, local)
+    elif auto_prefs is not None:
+        auto_prefs = None        # sem IA não há o que responder automaticamente
+    _start(doc_id, _run_analyze, local, auto_prefs)
 
 
-def _run_analyze(doc_id, ctl, local):
+def _run_analyze(doc_id, ctl, local, auto_prefs=None):
     pages = content(doc_id)["pages"]
     workdir = storage.doc_path(doc_id)
     mutate(doc_id, lambda s: s.update(status="analyzing", error="", questions=[],
@@ -266,6 +269,9 @@ def _run_analyze(doc_id, ctl, local):
         msg = f"{len(qs)} questão(ões) identificada(s)." if qs else "Nenhuma questão foi encontrada neste documento."
         s["progress"] = {"phase": "analyze", "done": 1, "total": 1, "message": msg}
     mutate(doc_id, done)
+    if auto_prefs is not None and qs and not ctl["cancel"]:
+        mutate(doc_id, lambda s: s.__setitem__("prefs", solver.merge_prefs(auto_prefs)))
+        _run_answer(doc_id, ctl, None)          # modo automático: segue direto para as respostas
 
 
 # ------------------------------------------------------------------ resolver

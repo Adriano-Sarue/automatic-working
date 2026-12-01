@@ -58,6 +58,18 @@ def main():
             fail("A instalação das bibliotecas falhou. Verifique sua conexão com a internet e tente de novo.\n"
                  "Se estiver em rede de escola/empresa, o acesso ao PyPI (pypi.org) pode estar bloqueado.")
         MARK.write_text(want)
+    ocr_req = ROOT / "requirements-ocr.txt"
+    ocr_mark = VENV / ".ocr_ok"
+    if ocr_req.exists():
+        want_ocr = hashlib.sha256(ocr_req.read_bytes()).hexdigest()
+        if not ocr_mark.exists() or ocr_mark.read_text().strip() != want_ocr:
+            say("        Instalando o leitor de imagens local (opcional)...")
+            r = subprocess.run([str(py), "-m", "pip", "install", "--disable-pip-version-check", "-q", "-r", str(ocr_req)])
+            if r.returncode == 0:
+                ocr_mark.write_text(want_ocr)
+            else:
+                say("        (não foi possível instalar o leitor de imagens; o programa funciona normalmente,\n"
+                    "         mas imagens exigirão uma IA com visão. Com Python 3.12 costuma funcionar.)")
     say("  [3/3] Iniciando... o navegador vai abrir sozinho.")
     say("        Para ENCERRAR o programa, feche esta janela.\n")
     os.chdir(ROOT)
