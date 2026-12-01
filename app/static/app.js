@@ -530,7 +530,7 @@ function showAuth(info) {
   }
   [email, pass, invite].forEach(i => i.addEventListener("keydown", e => { if (e.key === "Enter") submit(); }));
   const ov = h("div", { class: "overlay" }, h("div", { class: "modal", style: "width:min(440px,100%)" },
-    h("div", { class: "m-head" }, h("h2", {}, "SAS auto study")),
+    h("div", { class: "m-head", style: "justify-content:center;background:#000;border-radius:20px 20px 0 0" }, h("img", { class: "auth-logo", src: "/static/logo.png", alt: "Automatic Study System" })),
     h("div", { class: "m-body" }, tabs, h("label", { class: "fl" }, "E-mail", email), h("label", { class: "fl" }, "Senha", pass), invite, msg,
       h("div", { class: "auth-note" }, "Seus documentos ficam guardados no servidor deste site, só na sua conta, e são apagados automaticamente após alguns dias. Eles só são enviados à IA depois que você autorizar.")),
     h("div", { class: "m-foot" }, go)));

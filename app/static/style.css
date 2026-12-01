@@ -136,3 +136,6 @@ textarea.field{resize:vertical;min-height:70px}
 .tabs{display:flex;gap:6px}.auth-note{font-size:12px;color:var(--mut)}
 
 .or-paste{text-align:center;margin-top:14px}.paste-area{min-height:260px;font:14px/1.5 ui-monospace,Consolas,monospace}
+
+.brand-logo{width:100%;max-width:230px;height:auto;display:block}.auth-logo{display:block;width:210px;max-width:80%;margin:0 auto 4px}
+[hidden]{display:none!important}

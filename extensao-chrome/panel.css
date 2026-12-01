@@ -26,3 +26,5 @@ details{background:var(--panel);border:1px solid var(--line);border-radius:12px;
 .prov{display:flex;gap:6px;align-items:center;background:var(--bg);border-radius:8px;padding:6px 8px;margin:4px 0;font-size:13px}
 .preview{background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:8px;max-height:140px;overflow:auto;font-size:12px;color:#b9c4be;white-space:pre-wrap}.preview img{max-width:100%}
 .actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+
+.hlogo{height:34px;width:auto}

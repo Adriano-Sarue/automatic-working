@@ -1,4 +1,4 @@
-"""Gera dist/SAS-auto-study.zip pronto para distribuir (sem dados/chaves/.venv)."""
+"""Gera dist/Automatic-Study-System.zip pronto para distribuir (sem dados/chaves/.venv)."""
 import sys
 import time
 import zipfile
@@ -10,14 +10,14 @@ EXEC = {"iniciar.sh", "Iniciar.command"}
 
 
 def main():
-    out = ROOT / "dist" / "SAS-auto-study.zip"
+    out = ROOT / "dist" / "Automatic-Study-System.zip"
     out.parent.mkdir(exist_ok=True)
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
         for p in sorted(ROOT.rglob("*")):
             rel = p.relative_to(ROOT)
             if p.is_dir() or SKIP_DIRS & set(rel.parts) or p.suffix in (".pyc", ".zip", ".tmp"):
                 continue
-            info = zipfile.ZipInfo(f"SAS-auto-study/{rel.as_posix()}", time.localtime(p.stat().st_mtime)[:6])
+            info = zipfile.ZipInfo(f"Automatic-Study-System/{rel.as_posix()}", time.localtime(p.stat().st_mtime)[:6])
             info.compress_type = zipfile.ZIP_DEFLATED
             mode = 0o755 if rel.name in EXEC else 0o644
             info.external_attr = (mode | 0o100000) << 16
