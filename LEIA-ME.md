@@ -1,6 +1,8 @@
 # Resolvedor de Atividades com IA
 
 > **Quer usar como site, sem instalar nada nos computadores dos usuários?** Veja **[PUBLICAR-NO-SITE.md](PUBLICAR-NO-SITE.md)**.
+>
+> **Prefere usar direto na página das atividades?** Há uma **extensão do Chrome**: veja [extensao-chrome/LEIA-ME.md](extensao-chrome/LEIA-ME.md).
 
 Você anexa um arquivo com questões (PDF, Word, TXT, foto ou print), escolhe o estilo das respostas e recebe o **documento de volta, respondido** — com a alternativa correta destacada nas questões objetivas.
 

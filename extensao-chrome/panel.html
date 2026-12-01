@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Resolvedor de Atividades</title><link rel="stylesheet" href="panel.css"></head>
+<body>
+<header><span class="logo">✓</span><b>Resolvedor</b><span class="grow"></span><button class="icon" id="btnCfg" title="Configurações">⚙</button></header>
+
+<section id="vSettings" hidden>
+  <h2>Conectar ao seu Resolvedor</h2>
+  <p class="muted">No site (ou programa) do Resolvedor: <b>⚙ Configurações de IA → Extensão do Chrome → Gerar token</b>. Cole abaixo.</p>
+  <label>Endereço do Resolvedor<input id="inServer" placeholder="https://atividades.seusite.com.br ou http://127.0.0.1:5055" spellcheck="false"></label>
+  <label>Token<input id="inToken" type="password" placeholder="rs_…" autocomplete="off" spellcheck="false"></label>
+  <div id="cfgMsg" class="msg" hidden></div>
+  <button class="primary" id="btnSave">Salvar e testar conexão</button>
+</section>
+
+<section id="vMain" hidden>
+  <button class="primary big" id="btnRead">📄 Ler esta página e responder</button>
+  <label class="chk"><input type="checkbox" id="chkShot"> Usar captura de tela (imagens, gráficos, páginas digitalizadas)</label>
+  <div class="muted small">Dica: se houver texto <b>selecionado</b> na página, só ele é lido.</div>
+  <details><summary>Estilo das respostas</summary>
+    <div class="row"><label>Tamanho<select id="pLength"><option value="curta">Curtas</option><option value="media">Médias</option><option value="longa">Longas</option></select></label>
+    <label>Linguagem<select id="pRegister"><option value="natural">Natural</option><option value="formal">Formal</option></select></label></div>
+    <label class="chk"><input type="checkbox" id="pOnly"> Somente alternativas</label>
+    <label class="chk"><input type="checkbox" id="pSteps"> Passo a passo</label>
+    <label class="chk"><input type="checkbox" id="pExpl" checked> Incluir explicações</label>
+    <label class="chk"><input type="checkbox" id="pDelete" checked> Apagar do servidor depois de mostrar as respostas</label>
+  </details>
+  <div id="status" class="status" hidden></div>
+  <div id="confirm" hidden></div>
+  <div id="results"></div>
+</section>
+<script src="panel.js"></script></body></html>

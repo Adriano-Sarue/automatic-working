@@ -322,6 +322,20 @@ async function openSettings() {
   const lim = cfg.limits;
   const li = (k, label) => h("label", { class: "fl" }, label, h("input", { class: "field", type: "number", min: 1, value: lim[k], oninput: e => lim[k] = parseInt(e.target.value || "1", 10) }));
   const ret = h("input", { class: "field", type: "number", min: 0, value: cfg.retention_days, oninput: e => cfg.retention_days = parseInt(e.target.value || "0", 10) });
+  const tokenOut = h("div", {});
+  const genToken = async () => {
+    try {
+      const st = await api("/api/ext/token");
+      if (st.has_token && !confirm("Já existe um token. Gerar outro invalida o anterior (a extensão precisará ser reconectada). Continuar?")) return;
+      const r = await api("/api/ext/token", { method: "POST", body: {} });
+      const inp = h("input", { class: "field", readonly: true, value: r.token, onclick: e => e.target.select() });
+      tokenOut.replaceChildren(
+        h("label", { class: "fl" }, "Seu token (aparece só agora — copie!)", inp),
+        h("div", { class: "q-actions" }, h("button", { class: "btn sm", onclick: e => navigator.clipboard.writeText(r.token).then(() => e.target.textContent = "✓ Copiado") }, "Copiar token")),
+        h("div", { class: "muted" }, "Endereço para colar na extensão: ", h("b", {}, location.origin)));
+    } catch (e) { toast(e.message, true); }
+  };
+  const revokeToken = async () => { try { await api("/api/ext/token", { method: "DELETE" }); tokenOut.replaceChildren(); toast("Token revogado: a extensão perdeu o acesso."); } catch (e) { toast(e.message, true); } };
   const body = [
     h("div", { class: "alert info" }, (S.mode === "saas" ? "Suas chaves ficam criptografadas no servidor, só na sua conta, e nunca são mostradas de novo. " : "Suas chaves ficam salvas só neste computador (pasta “dados”) e nunca são mostradas de novo. ") + "Priorize as opções gratuitas (Groq, Gemini, OpenRouter “:free”). A ordem abaixo é a ordem do fallback automático: se a principal falhar, o programa tenta a seguinte."),
     listBox,
@@ -329,6 +343,10 @@ async function openSettings() {
     h("label", { class: "switch" }, paid, "Permitir serviços PAGOS (por padrão ficam bloqueados — nada é cobrado sem esta autorização)"),
     h("div", { class: "sec-title" }, "Limites de consumo"),
     h("div", { class: "row" }, li("requests_per_day", "Chamadas por dia (todas as IAs)"), li("requests_per_doc", "Chamadas por documento"), li("max_output_tokens", "Tamanho máximo de cada resposta (tokens)")),
+    h("div", { class: "sec-title" }, "Extensão do Chrome"),
+    h("div", { class: "muted" }, "A extensão lê a página (ou o trecho selecionado) e mostra as respostas num painel lateral. Ela se conecta com um token pessoal."),
+    h("div", { class: "q-actions" }, h("button", { class: "btn sm", onclick: genToken }, "Gerar token da extensão"), h("button", { class: "btn sm danger", onclick: revokeToken }, "Revogar token")),
+    tokenOut,
     h("div", { class: "sec-title" }, "Privacidade"),
     h("label", { class: "fl" }, "Apagar documentos automaticamente após (dias; 0 = nunca)", ret),
     h("div", {}, h("button", { class: "btn danger sm", onclick: clearAll }, "Apagar todos os documentos e histórico agora")),

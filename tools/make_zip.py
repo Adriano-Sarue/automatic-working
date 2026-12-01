@@ -26,6 +26,12 @@ def main():
                 data = data.replace(b"\r\n", b"\n").replace(b"\n", b"\r\n")
             z.writestr(info, data)
     print(f"ZIP criado: {out} ({out.stat().st_size / 1024:.0f} KB)")
+    ext = ROOT / "dist" / "extensao-chrome.zip"
+    with zipfile.ZipFile(ext, "w", zipfile.ZIP_DEFLATED) as z:
+        for p in sorted((ROOT / "extensao-chrome").rglob("*")):
+            if p.is_file():
+                z.write(p, "extensao-chrome/" + p.relative_to(ROOT / "extensao-chrome").as_posix())
+    print(f"ZIP criado: {ext} ({ext.stat().st_size / 1024:.0f} KB)")
 
 
 if __name__ == "__main__":

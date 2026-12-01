@@ -61,6 +61,22 @@ def create_app():
                 return jsonify(error="Acesso negado."), 403
         elif host not in LOCAL:
             return jsonify(error="Acesso negado."), 403          # bloqueia DNS-rebinding
+        # ---- token pessoal (extensão do Chrome): autentica pelo cabeçalho, sem cookie ----
+        request._utok = None
+        request._bearer = False
+        authz = request.headers.get("Authorization", "")
+        if authz.startswith("Bearer "):
+            uid = auth.token_user(authz[7:].strip())
+            if not uid:
+                return jsonify(error="Token inválido ou revogado. Gere outro no site (Configurações → Extensão).", login_required=True), 401
+            if SAAS and not auth.get(uid):
+                return jsonify(error="Conta inexistente.", login_required=True), 401
+            request._bearer = True
+            if SAAS:
+                request._utok = storage.set_user(uid)
+            if request.path.startswith("/api/ext/token"):
+                return jsonify(error="O token não pode gerar outro token."), 403
+            return None     # token não é enviado automaticamente por sites → seguro contra CSRF
         if request.method in ("POST", "PUT", "DELETE"):
             origin = request.headers.get("Origin")
             if origin:
@@ -74,7 +90,6 @@ def create_app():
                     and not request.mimetype == "multipart/form-data":
                 return jsonify(error="Tipo de conteúdo inválido."), 415
         # ---- autenticação (SaaS) ----
-        request._utok = None
         if SAAS and request.path.startswith("/api/") and not request.path.startswith(("/api/auth/", "/api/health", "/api/me")):
             uid = session.get("uid")
             if not uid or not auth.get(uid):
@@ -144,6 +159,9 @@ def create_app():
     # ---------------- contas ----------------
     @app.get("/api/me")
     def me():
+        if request._bearer:
+            u = auth.get(auth.token_user(request.headers["Authorization"][7:].strip())) if SAAS else {"email": "local"}
+            return jsonify(mode="saas" if SAAS else "local", user={"email": u["email"]} if u else None, via="token")
         if not SAAS:
             return jsonify(mode="local", user={"email": "local"})
         u = auth.get(session.get("uid")) if session.get("uid") else None
@@ -195,6 +213,37 @@ def create_app():
         except auth.AuthError as e:
             return err(str(e), 400)
         session.clear()
+        return jsonify(ok=True)
+
+    # ---------------- extensão do Chrome ----------------
+    def ext_uid():
+        if not SAAS:
+            return "local"
+        uid = session.get("uid")
+        if not uid or not auth.get(uid):
+            raise PermissionError
+        return uid
+
+    @app.get("/api/ext/token")
+    def ext_status():
+        try:
+            return jsonify(has_token=auth.has_token(ext_uid()))
+        except PermissionError:
+            return jsonify(error="Faça login para continuar.", login_required=True), 401
+
+    @app.post("/api/ext/token")
+    def ext_create():
+        try:
+            return jsonify(token=auth.create_token(ext_uid()))
+        except PermissionError:
+            return jsonify(error="Faça login para continuar.", login_required=True), 401
+
+    @app.delete("/api/ext/token")
+    def ext_revoke():
+        try:
+            auth.revoke_token(ext_uid())
+        except PermissionError:
+            return jsonify(error="Faça login para continuar.", login_required=True), 401
         return jsonify(ok=True)
 
     # ---------------- documentos ----------------
