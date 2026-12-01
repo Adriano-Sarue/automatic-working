@@ -124,7 +124,7 @@ def _call_openai(pid, pcfg, system, user, images, max_tokens, temperature, timeo
     if key:
         headers["Authorization"] = f"Bearer {key}"
     if pid == "openrouter":
-        headers["X-Title"] = "Resolvedor de Atividades"
+        headers["X-Title"] = "SAS auto study"
     payload = {"model": pcfg["model"], "messages": msgs, "temperature": temperature, "max_tokens": max_tokens}
     j = _post(base + "/chat/completions", headers, payload, key, timeout)
     try:

@@ -37,7 +37,7 @@ def main():
     if sys.version_info < (3, 9):
         fail(f"Seu Python é o {sys.version.split()[0]}, mas é preciso o Python 3.9 ou mais novo.\n"
              "Baixe em https://www.python.org/downloads/ (marque 'Add Python to PATH' ao instalar).")
-    say("\n  Resolvedor de Atividades com IA\n  --------------------------------")
+    say("\n  SAS auto study\n  --------------------------------")
 
     py = venv_python()
     if not py.exists():

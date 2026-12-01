@@ -1,2 +1,2 @@
-"""Resolvedor de Atividades com IA."""
+"""SAS auto study."""
 __version__ = "1.0.0"

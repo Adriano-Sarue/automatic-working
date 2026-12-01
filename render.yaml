@@ -1,7 +1,7 @@
 # Implantação no Render.com (Blueprint). O disco persistente exige plano pago.
 services:
   - type: web
-    name: resolvedor-de-atividades
+    name: sas-auto-study
     runtime: docker
     plan: starter
     healthCheckPath: /api/health

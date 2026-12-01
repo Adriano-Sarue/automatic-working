@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Inicia o Resolvedor de Atividades (Linux/Mac). Uso: ./iniciar.sh
+# Inicia o SAS auto study (Linux/Mac). Uso: ./iniciar.sh
 cd "$(dirname "$0")" || exit 1
 for PY in python3.12 python3.13 python3.11 python3.10 python3 python; do
   if command -v "$PY" >/dev/null 2>&1 && "$PY" -c "import sys; sys.exit(0 if sys.version_info>=(3,9) else 1)" 2>/dev/null; then

@@ -1,6 +1,6 @@
 @echo off
 chcp 65001 >nul
-title Resolvedor de Atividades com IA
+title SAS auto study
 cd /d "%~dp0"
 
 REM Prefere versoes estaveis do Python (as muito novas podem nao ter as bibliotecas prontas)

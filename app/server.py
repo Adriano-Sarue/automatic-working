@@ -443,7 +443,7 @@ def main(port=None, open_browser=True):
     logging.getLogger("werkzeug").setLevel(logging.ERROR)
     app = create_app()
     url = f"http://127.0.0.1:{port}"
-    print(f"\n  Resolvedor de Atividades rodando em {url}\n  (feche esta janela para encerrar o programa)\n")
+    print(f"\n  SAS auto study rodando em {url}\n  (feche esta janela para encerrar o programa)\n")
     if open_browser:
         threading.Timer(1.2, lambda: webbrowser.open(url)).start()
     app.run(host="127.0.0.1", port=port, threaded=True, debug=False)

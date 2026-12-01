@@ -1,4 +1,4 @@
-# Resolvedor de Atividades com IA
+# SAS auto study
 
 > **Quer usar como site, sem instalar nada nos computadores dos usuários?** Veja **[PUBLICAR-NO-SITE.md](PUBLICAR-NO-SITE.md)**.
 >
@@ -21,7 +21,7 @@ Tudo roda **no seu computador**. Só o conteúdo do arquivo vai para a IA que vo
 Precisa ser Python 3.9 ou mais novo.
 
 ### Passo 2 — Extrair o ZIP
-Clique com o botão direito em `Resolvedor-de-Atividades.zip` → **Extrair tudo**. Escolha uma pasta fácil (ex.: Documentos).
+Clique com o botão direito em `SAS-auto-study.zip` → **Extrair tudo**. Escolha uma pasta fácil (ex.: Documentos).
 
 ### Passo 3 — Iniciar
 | Sistema | O que fazer |
@@ -134,7 +134,7 @@ Depois: cole a chave → **Testar conexão** → marque **Habilitada** → escol
 ```
 python -m venv .venv && .venv/bin/pip install -r requirements-dev.txt
 .venv/bin/python -m pytest tests        # 47 testes
-python tools/make_zip.py                 # gera dist/Resolvedor-de-Atividades.zip
+python tools/make_zip.py                 # gera dist/SAS-auto-study.zip
 ```
 Estrutura: `app/` (backend Flask: `providers.py` IAs+fallback, `extract.py` arquivos, `questions.py` identificação, `solver.py` resolução/revisão, `mathcheck.py` cálculo, `export.py` saída, `docs.py` tarefas) e `app/static/` (interface sem build).
 As fontes DejaVu em `app/fonts/` têm licença livre (ver `LICENSE-DejaVu.txt`).
