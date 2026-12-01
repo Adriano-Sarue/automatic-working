@@ -1,5 +1,7 @@
 # Resolvedor de Atividades com IA
 
+> **Quer usar como site, sem instalar nada nos computadores dos usuários?** Veja **[PUBLICAR-NO-SITE.md](PUBLICAR-NO-SITE.md)**.
+
 Você anexa um arquivo com questões (PDF, Word, TXT, foto ou print), escolhe o estilo das respostas e recebe o **documento de volta, respondido** — com a alternativa correta destacada nas questões objetivas.
 
 Tudo roda **no seu computador**. Só o conteúdo do arquivo vai para a IA que você escolher — e somente depois que você autorizar, a cada documento.
@@ -86,7 +88,7 @@ Depois: cole a chave → **Testar conexão** → marque **Habilitada** → escol
 
 ## 5. O que foi realmente implementado e testado
 
-**Testado automaticamente (34 testes) e no navegador, usando um servidor de IA simulado** (compatível com a API da OpenAI). Isso comprova que o *sistema* funciona — **não mede a qualidade das respostas de uma IA real**:
+**Testado automaticamente (47 testes, incluindo o modo site) e no navegador, usando um servidor de IA simulado** (compatível com a API da OpenAI). Isso comprova que o *sistema* funciona — **não mede a qualidade das respostas de uma IA real**:
 
 - Envio de PDF, DOCX, TXT, PNG/JPG; recusa de arquivos falsos/corrompidos; leitura de texto, tabelas e **equações do Word**.
 - Identificação de questões (IA), questões ilegíveis/incompletas marcadas e *não* inventadas; detecção local sem IA.
@@ -129,7 +131,7 @@ Depois: cole a chave → **Testar conexão** → marque **Habilitada** → escol
 ## Para desenvolvedores
 ```
 python -m venv .venv && .venv/bin/pip install -r requirements-dev.txt
-.venv/bin/python -m pytest tests        # 34 testes
+.venv/bin/python -m pytest tests        # 47 testes
 python tools/make_zip.py                 # gera dist/Resolvedor-de-Atividades.zip
 ```
 Estrutura: `app/` (backend Flask: `providers.py` IAs+fallback, `extract.py` arquivos, `questions.py` identificação, `solver.py` resolução/revisão, `mathcheck.py` cálculo, `export.py` saída, `docs.py` tarefas) e `app/static/` (interface sem build).

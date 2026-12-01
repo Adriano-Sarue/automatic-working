@@ -1,0 +1,93 @@
+"""Contas de usuário (SaaS): cadastro, login com senha forte-hasheada, bloqueio de tentativas."""
+import re
+import shutil
+import sqlite3
+import threading
+import time
+
+from werkzeug.security import check_password_hash, generate_password_hash
+
+from . import storage
+
+_EMAIL = re.compile(r"^[^@\s]{1,64}@[^@\s]{1,255}\.[^@\s]{2,}$")
+_dummy = generate_password_hash("dummy-password-for-timing")
+_lock = threading.Lock()
+_fails = {}   # (ip, email) -> [timestamps]
+MAX_FAILS, WINDOW = 6, 600
+
+
+class AuthError(Exception):
+    pass
+
+
+def _db():
+    c = sqlite3.connect(str(storage.base_dir() / "users.db"), timeout=10)
+    c.row_factory = sqlite3.Row
+    c.execute("CREATE TABLE IF NOT EXISTS users (id TEXT PRIMARY KEY, email TEXT UNIQUE NOT NULL, pw TEXT NOT NULL, created REAL NOT NULL)")
+    return c
+
+
+def norm_email(e):
+    return (e or "").strip().lower()
+
+
+def signup(email, password, invite=""):
+    import os
+    email = norm_email(email)
+    if os.environ.get("ALLOW_SIGNUP", "1") == "0":
+        raise AuthError("O cadastro de novas contas está desativado.")
+    need = os.environ.get("INVITE_CODE", "")
+    if need and invite != need:
+        raise AuthError("Código de convite inválido.")
+    if not _EMAIL.match(email):
+        raise AuthError("E-mail inválido.")
+    if len(password or "") < 8:
+        raise AuthError("A senha precisa ter pelo menos 8 caracteres.")
+    if len(password) > 200:
+        raise AuthError("Senha longa demais.")
+    uid = storage.new_id()
+    try:
+        with _db() as c:
+            c.execute("INSERT INTO users VALUES (?,?,?,?)", (uid, email, generate_password_hash(password), time.time()))
+    except sqlite3.IntegrityError:
+        raise AuthError("Este e-mail já está cadastrado.")
+    return uid
+
+
+def _check_rate(key):
+    now = time.time()
+    with _lock:
+        _fails[key] = [t for t in _fails.get(key, []) if now - t < WINDOW]
+        if len(_fails[key]) >= MAX_FAILS:
+            raise AuthError("Muitas tentativas. Aguarde alguns minutos e tente de novo.")
+
+
+def login(email, password, ip="?"):
+    email = norm_email(email)
+    key = (ip, email)
+    _check_rate(key)
+    with _db() as c:
+        row = c.execute("SELECT * FROM users WHERE email=?", (email,)).fetchone()
+    ok = check_password_hash(row["pw"] if row else _dummy, password or "")
+    if not row or not ok:
+        with _lock:
+            _fails.setdefault(key, []).append(time.time())
+        raise AuthError("E-mail ou senha incorretos.")
+    with _lock:
+        _fails.pop(key, None)
+    return row["id"]
+
+
+def get(uid):
+    with _db() as c:
+        r = c.execute("SELECT id,email,created FROM users WHERE id=?", (uid,)).fetchone()
+    return dict(r) if r else None
+
+
+def delete_account(uid, password):
+    with _db() as c:
+        row = c.execute("SELECT pw FROM users WHERE id=?", (uid,)).fetchone()
+        if not row or not check_password_hash(row["pw"], password or ""):
+            raise AuthError("Senha incorreta.")
+        c.execute("DELETE FROM users WHERE id=?", (uid,))
+    shutil.rmtree(storage.base_dir() / "users" / uid, ignore_errors=True)

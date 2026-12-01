@@ -1,0 +1,29 @@
+# Servidor completo com HTTPS automático (Caddy). Uso:
+#   1) copie .env.example para .env e preencha DOMINIO e SECRET_KEY
+#   2) aponte o DNS do seu domínio para o IP do servidor
+#   3) docker compose up -d --build
+services:
+  app:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      APP_MODE: saas
+      TRUST_PROXY: "1"
+      ALLOWED_HOSTS: ${DOMINIO}
+    volumes:
+      - dados:/data
+    expose: ["8000"]
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    ports: ["80:80", "443:443"]
+    environment:
+      DOMINIO: ${DOMINIO}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+    depends_on: [app]
+volumes:
+  dados:
+  caddy_data:

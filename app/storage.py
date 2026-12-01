@@ -1,4 +1,5 @@
 """Armazenamento local: pastas, escrita atômica e limpeza automática."""
+import contextvars
 import json
 import os
 import re
@@ -12,10 +13,51 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 
 
-def data_dir() -> Path:
+_user = contextvars.ContextVar("autosolver_user", default=None)
+
+
+def saas() -> bool:
+    """Modo SaaS (site com contas de usuário) ou local (um usuário, sem login)."""
+    return os.environ.get("APP_MODE", "local").lower() == "saas"
+
+
+def base_dir() -> Path:
     d = Path(os.environ.get("AUTOSOLVER_DATA") or (ROOT / "dados"))
     d.mkdir(parents=True, exist_ok=True)
     return d
+
+
+def set_user(uid):
+    """Define o usuário da requisição/tarefa atual. Retorna um token para reset_user."""
+    return _user.set(uid)
+
+
+def reset_user(token):
+    _user.reset(token)
+
+
+def current_uid():
+    return _user.get()
+
+
+def data_dir() -> Path:
+    """Pasta de dados. No SaaS, cada usuário tem a sua (isolamento total)."""
+    d = base_dir()
+    if saas():
+        uid = _user.get()
+        if not uid or not valid_id(uid):
+            raise PermissionError("Sem usuário autenticado.")
+        d = d / "users" / uid
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
+def all_user_ids():
+    """IDs de todos os usuários (SaaS) ou [None] no modo local."""
+    if not saas():
+        return [None]
+    u = base_dir() / "users"
+    return [p.name for p in u.iterdir() if p.is_dir() and valid_id(p.name)] if u.exists() else []
 
 
 def docs_dir() -> Path:
@@ -89,7 +131,7 @@ def delete_all_docs() -> int:
 
 
 def purge_old(days: int) -> int:
-    """Apaga documentos mais antigos que `days` dias (0 = nunca apagar)."""
+    """Apaga documentos mais antigos que `days` dias (0 = nunca apagar). Usuário atual."""
     if not days or days <= 0:
         return 0
     limit = time.time() - days * 86400

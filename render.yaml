@@ -1,0 +1,26 @@
+# Implantação no Render.com (Blueprint). O disco persistente exige plano pago.
+services:
+  - type: web
+    name: resolvedor-de-atividades
+    runtime: docker
+    plan: starter
+    healthCheckPath: /api/health
+    disk:
+      name: dados
+      mountPath: /data
+      sizeGB: 5
+    envVars:
+      - key: SECRET_KEY
+        generateValue: true
+      - key: APP_MODE
+        value: saas
+      - key: TRUST_PROXY
+        value: "1"
+      - key: AUTOSOLVER_DATA
+        value: /data
+      - key: PORT
+        value: "8000"
+      - key: GROQ_API_KEY
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false

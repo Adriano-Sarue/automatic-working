@@ -20,6 +20,7 @@ async function api(path, opts = {}) {
   try { r = await fetch(path, o); } catch (e) { throw { message: "Não consegui falar com o programa. Ele ainda está aberto?" }; }
   let j = null;
   try { j = await r.json(); } catch (e) { /* download */ }
+  if (r.status === 401 && j && j.login_required) { showAuth(); throw { status: 401, message: j.error, data: j }; }
   if (!r.ok) throw { status: r.status, message: (j && j.error) || "Erro " + r.status, data: j };
   return j;
 }
@@ -42,7 +43,7 @@ const STATUS = { uploaded: ["Anexado", ""], analyzing: ["Identificando questões
 const TYPES = { objetiva: "objetiva", discursiva: "discursiva", calculo: "cálculo", verdadeiro_falso: "V ou F", completar: "completar", outra: "outra" };
 
 /* ===== estado ===== */
-const S = { doc: null, docs: [], prefs: loadPrefs(), prefsConfirmed: {}, poll: null, lastSig: "", settings: null };
+const S = { mode: "local", user: null, doc: null, docs: [], prefs: loadPrefs(), prefsConfirmed: {}, poll: null, lastSig: "", settings: null };
 function loadPrefs() {
   try { return Object.assign({ length: "media", custom: "", register: "natural", only_alternatives: false, step_by_step: false, explanations: true,
     level: "medio", lines: 0, detail: 3, writing_style: "neutro", language: "Português do Brasil", auto_review: true }, JSON.parse(localStorage.getItem("prefs") || "{}")); }
@@ -304,7 +305,8 @@ async function openSettings() {
           h("label", { class: "switch" }, h("input", { type: "radio", name: "primary", checked: draft.primary === pid, onchange: () => { draft.primary = pid; draw(); } }), "Provedor principal")),
         c.no_key ? null : h("label", { class: "fl" }, "Chave de API", key),
         h("div", { class: "row" }, h("label", { class: "fl" }, "Modelo", model, dl), h("label", { class: "fl" }, "Lê imagens?", vis)),
-        pid === "local" || true ? h("details", {}, h("summary", { class: "muted", style: "cursor:pointer" }, "Endereço do servidor (avançado)"), h("label", { class: "fl" }, "URL base", base)) : null,
+        S.mode === "saas" ? null : h("details", {}, h("summary", { class: "muted", style: "cursor:pointer" }, "Endereço do servidor (avançado)"), h("label", { class: "fl" }, "URL base", base)),
+        p.shared_key ? h("div", { class: "muted" }, "✓ O site já oferece uma chave compartilhada gratuita para este provedor — você pode usá-la sem cadastrar a sua (há limite diário por usuário).") : null,
         h("div", { class: "q-actions" },
           h("button", { class: "btn sm", onclick: () => withSave(async () => { status.textContent = "Testando…"; const r = await api("/api/settings/test/" + pid, { method: "POST", body: {} }); status.textContent = "✓ Funcionando (resposta: " + r.reply + ")"; status.style.color = "var(--green2)"; }) }, "Testar conexão"),
           h("button", { class: "btn sm", onclick: () => withSave(async () => { status.textContent = "Buscando…"; const r = await api("/api/settings/models/" + pid); dl.replaceChildren(...r.models.map(m => h("option", { value: m }))); status.textContent = `✓ ${r.models.length} modelos disponíveis (clique no campo Modelo para ver)`; status.style.color = "var(--green2)"; }) }, "Listar modelos"),
@@ -321,7 +323,7 @@ async function openSettings() {
   const li = (k, label) => h("label", { class: "fl" }, label, h("input", { class: "field", type: "number", min: 1, value: lim[k], oninput: e => lim[k] = parseInt(e.target.value || "1", 10) }));
   const ret = h("input", { class: "field", type: "number", min: 0, value: cfg.retention_days, oninput: e => cfg.retention_days = parseInt(e.target.value || "0", 10) });
   const body = [
-    h("div", { class: "alert info" }, "Suas chaves ficam salvas só neste computador (pasta “dados”) e nunca são mostradas de novo. Priorize as opções gratuitas (Groq, Gemini, OpenRouter “:free”, modelo local). A ordem abaixo é a ordem do fallback automático: se a principal falhar, o programa tenta a seguinte."),
+    h("div", { class: "alert info" }, (S.mode === "saas" ? "Suas chaves ficam criptografadas no servidor, só na sua conta, e nunca são mostradas de novo. " : "Suas chaves ficam salvas só neste computador (pasta “dados”) e nunca são mostradas de novo. ") + "Priorize as opções gratuitas (Groq, Gemini, OpenRouter “:free”). A ordem abaixo é a ordem do fallback automático: se a principal falhar, o programa tenta a seguinte."),
     listBox,
     h("div", { class: "sec-title" }, "Cobranças"),
     h("label", { class: "switch" }, paid, "Permitir serviços PAGOS (por padrão ficam bloqueados — nada é cobrado sem esta autorização)"),
@@ -462,4 +464,58 @@ document.addEventListener("click", () => $("#dlMenu").classList.remove("open"));
 $("#dlMenu").querySelectorAll("button").forEach(b => b.onclick = () => download(b.dataset.fmt));
 document.addEventListener("keydown", e => { if (e.key === "Escape") closeModal(); });
 
-refreshHistory(); refreshUsage(); renderDoc(true);
+/* ===== contas (modo site/SaaS) ===== */
+function showAuth(info) {
+  info = info || S.meInfo || {};
+  let mode = "login";
+  const email = h("input", { class: "field", type: "email", autocomplete: "email", placeholder: "voce@email.com" });
+  const pass = h("input", { class: "field", type: "password", autocomplete: "current-password", placeholder: "Senha (mínimo 8 caracteres)" });
+  const invite = h("input", { class: "field", placeholder: "Código de convite" });
+  const msg = h("div", { class: "alert", hidden: true });
+  const go = h("button", { class: "btn primary", onclick: submit }, "Entrar");
+  const tabs = h("div", { class: "tabs seg" });
+  const draw = () => {
+    tabs.replaceChildren(...[["login", "Entrar"], ["signup", "Criar conta"]].filter(([m]) => m === "login" || info.signup !== false).map(([m, t]) =>
+      h("label", {}, h("input", { type: "radio", name: "am", checked: mode === m, onchange: () => { mode = m; go.textContent = m === "login" ? "Entrar" : "Criar conta"; invite.hidden = !(m === "signup" && info.invite); pass.autocomplete = m === "login" ? "current-password" : "new-password"; } }), h("span", {}, t))));
+  };
+  draw(); invite.hidden = true;
+  async function submit() {
+    msg.hidden = true; go.disabled = true;
+    try {
+      const r = await fetch("/api/auth/" + mode, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email: email.value, password: pass.value, invite: invite.value }) });
+      const j = await r.json();
+      if (!r.ok) throw new Error(j.error || "Erro");
+      location.reload();
+    } catch (e) { msg.textContent = e.message; msg.hidden = false; go.disabled = false; }
+  }
+  [email, pass, invite].forEach(i => i.addEventListener("keydown", e => { if (e.key === "Enter") submit(); }));
+  const ov = h("div", { class: "overlay" }, h("div", { class: "modal", style: "width:min(440px,100%)" },
+    h("div", { class: "m-head" }, h("h2", {}, "Resolvedor de Atividades com IA")),
+    h("div", { class: "m-body" }, tabs, h("label", { class: "fl" }, "E-mail", email), h("label", { class: "fl" }, "Senha", pass), invite, msg,
+      h("div", { class: "auth-note" }, "Seus documentos ficam guardados no servidor deste site, só na sua conta, e são apagados automaticamente após alguns dias. Eles só são enviados à IA depois que você autorizar.")),
+    h("div", { class: "m-foot" }, go)));
+  $("#modalRoot").replaceChildren(ov);
+  setTimeout(() => email.focus(), 50);
+}
+async function logout() { await fetch("/api/auth/logout", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" }); location.reload(); }
+async function deleteAccount() {
+  if (!confirm("Excluir sua conta e TODOS os seus documentos e chaves? Isso não pode ser desfeito.")) return;
+  const pw = prompt("Digite sua senha para confirmar:");
+  if (pw == null) return;
+  try { await api("/api/me", { method: "DELETE", body: { password: pw } }); location.reload(); } catch (e) { toast(e.message, true); }
+}
+$("#btnLogout").onclick = logout;
+$("#btnDeleteAccount").onclick = deleteAccount;
+
+(async function boot() {
+  try {
+    const r = await fetch("/api/me"); S.meInfo = await r.json();
+    S.mode = S.meInfo.mode; S.user = S.meInfo.user;
+    document.body.dataset.mode = S.mode;
+    if (S.mode === "saas") {
+      if (!S.user) { renderDoc(true); return showAuth(S.meInfo); }
+      $("#userBox").hidden = false; $("#userEmail").textContent = S.user.email;
+    }
+  } catch (e) {}
+  refreshHistory(); refreshUsage(); renderDoc(true);
+})();

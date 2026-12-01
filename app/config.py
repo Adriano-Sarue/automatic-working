@@ -8,7 +8,7 @@ import os
 import threading
 import time
 
-from . import storage
+from . import security, storage
 
 # cost: "free" (sem custo), "free_tier" (camada gratuita com limites), "paid" (pago)
 CATALOG = {
@@ -100,18 +100,54 @@ def _merge(base, over):
     return out
 
 
-def load() -> dict:
-    with _lock:
-        cfg = _merge(DEFAULT_SETTINGS, storage.read_json(_path(), {}) or {})
-    # chaves vindas de variáveis de ambiente (opcional)
+def _caps():
+    """Tetos definidos pelo operador do site (SaaS)."""
+    return {"requests_per_day": int(os.environ.get("MAX_REQUESTS_PER_DAY", 200)),
+            "requests_per_doc": int(os.environ.get("MAX_REQUESTS_PER_DOC", 120)),
+            "max_output_tokens": int(os.environ.get("MAX_OUTPUT_TOKENS", 3000))}
+
+
+def _harden(cfg):
+    """No SaaS: sem servidor local, sem URL personalizada (evita SSRF), limites com teto."""
+    if not storage.saas():
+        return cfg
     for pid, c in CATALOG.items():
-        env = c.get("env")
-        if env and not cfg["providers"][pid].get("api_key") and os.environ.get(env):
-            cfg["providers"][pid]["api_key"] = os.environ[env]
+        cfg["providers"][pid]["base_url"] = c["base_url"]
+    cfg["providers"]["local"]["enabled"] = False
+    cfg["fallback_order"] = [p for p in cfg["fallback_order"] if p != "local"]
+    if cfg["primary"] == "local":
+        cfg["primary"] = "groq"
+    for k, cap in _caps().items():
+        cfg["limits"][k] = min(int(cfg["limits"][k]), cap)
     return cfg
 
 
+def load_raw() -> dict:
+    """Config como está no disco (chaves decifradas), sem chaves do ambiente."""
+    with _lock:
+        cfg = _merge(DEFAULT_SETTINGS, storage.read_json(_path(), {}) or {})
+    for p in cfg["providers"].values():
+        p["api_key"] = security.decrypt(p.get("api_key", "")) if storage.saas() else p.get("api_key", "")
+    return cfg
+
+
+def load() -> dict:
+    cfg = load_raw()
+    # chaves compartilhadas do operador (variáveis de ambiente) — no SaaS só para provedores gratuitos
+    for pid, c in CATALOG.items():
+        env = c.get("env")
+        if env and not cfg["providers"][pid].get("api_key") and os.environ.get(env):
+            if storage.saas() and (c["cost"] == "paid" or pid == "local"):
+                continue
+            cfg["providers"][pid]["api_key"] = os.environ[env]
+    return _harden(cfg)
+
+
 def save(cfg: dict) -> None:
+    cfg = copy.deepcopy(cfg)
+    if storage.saas():
+        for p_ in cfg["providers"].values():
+            p_["api_key"] = security.encrypt(p_.get("api_key", ""))
     with _lock:
         p = _path()
         storage.write_json(p, cfg)
@@ -132,6 +168,16 @@ def public_view(cfg: dict) -> dict:
     out["catalog"] = {
         pid: {k: v for k, v in c.items() if k not in ("env",)} for pid, c in CATALOG.items()
     }
+    out["mode"] = "saas" if storage.saas() else "local"
+    if storage.saas():
+        out["providers"].pop("local", None)
+        out["catalog"].pop("local", None)
+        out["fallback_order"] = [p for p in out["fallback_order"] if p != "local"]
+        out["caps"] = _caps()
+        # provedor com chave compartilhada do site (sem custo para o usuário)
+        for pid, c in CATALOG.items():
+            if pid in out["providers"] and c.get("env") and os.environ.get(c["env"]) and c["cost"] != "paid":
+                out["providers"][pid]["shared_key"] = True
     return out
 
 
@@ -150,7 +196,7 @@ def update(patch: dict) -> dict:
             for f in ("enabled",):
                 if f in pp:
                     cur[f] = bool(pp[f])
-            for f in ("model", "base_url"):
+            for f in (("model",) if storage.saas() else ("model", "base_url")):
                 if isinstance(pp.get(f), str) and pp[f].strip():
                     cur[f] = pp[f].strip()
             if pp.get("vision") in ("auto", "yes", "no"):
@@ -177,11 +223,6 @@ def update(patch: dict) -> dict:
         return load()
 
 
-def load_raw() -> dict:
-    """Config sem injetar chaves do ambiente (para salvar sem gravar chaves do ambiente)."""
-    return _merge(DEFAULT_SETTINGS, storage.read_json(_path(), {}) or {})
-
-
 def provider_chain(cfg: dict) -> list:
     """Ordem de tentativa: principal e depois os reservas, só os habilitados."""
     order = [cfg["primary"]] + [p for p in cfg["fallback_order"] if p != cfg["primary"]]
@@ -191,6 +232,8 @@ def provider_chain(cfg: dict) -> list:
             continue
         seen.add(pid)
         p = cfg["providers"][pid]
+        if storage.saas() and pid == "local":
+            continue
         if p.get("enabled") and (p.get("api_key") or CATALOG[pid].get("no_key")):
             out.append(pid)
     return out

@@ -6,7 +6,7 @@ import time
 
 import requests
 
-from . import config
+from . import config, storage
 
 TIMEOUT = 120
 
@@ -265,7 +265,7 @@ class Router:
                 raise AllProvidersFailed(failures + [(label, "limit", f"Limite diário de {lim['requests_per_day']} chamadas atingido.")])
             if self.budget["used"] >= lim["requests_per_doc"]:
                 raise AllProvidersFailed(failures + [(label, "limit", f"Limite de {lim['requests_per_doc']} chamadas por documento atingido.")])
-            if self._cooldown.get(pid, 0) > time.time():
+            if self._cooldown.get((storage.current_uid(), pid), 0) > time.time():
                 failures.append((label, "cooldown", "Em pausa temporária após erro recente."))
                 continue
             if images and not supports_vision(pid, pcfg):
@@ -281,7 +281,7 @@ class Router:
             except LLMError as e:
                 failures.append((label, e.kind, str(e)))
                 if e.kind in ("auth", "quota"):
-                    self._cooldown[pid] = time.time() + 600
+                    self._cooldown[(storage.current_uid(), pid)] = time.time() + 600
                 elif e.kind in ("rate", "server", "network"):
-                    self._cooldown[pid] = time.time() + 45
+                    self._cooldown[(storage.current_uid(), pid)] = time.time() + 45
         raise AllProvidersFailed(failures)

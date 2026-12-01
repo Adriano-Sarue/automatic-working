@@ -1,4 +1,5 @@
 """Serviço de documentos: upload, análise, resolução, revisão, pausa e refação."""
+import contextvars
 import threading
 import time
 from pathlib import Path
@@ -74,7 +75,17 @@ def list_docs():
 
 
 def recover():
-    """Ao iniciar o programa: tarefas que estavam rodando foram interrompidas."""
+    """Ao iniciar o programa: tarefas que estavam rodando foram interrompidas (todos os usuários)."""
+    for uid in storage.all_user_ids():
+        tok = storage.set_user(uid) if uid else None
+        try:
+            _recover_current()
+        finally:
+            if tok is not None:
+                storage.reset_user(tok)
+
+
+def _recover_current():
     for p in storage.docs_dir().iterdir():
         if p.is_dir() and storage.valid_id(p.name):
             def fix(st):
@@ -179,7 +190,8 @@ def _start(doc_id, target, *args):
                 mutate(doc_id, fail)
             except Exception:
                 pass
-    t = threading.Thread(target=runner, daemon=True)
+    ctx = contextvars.copy_context()          # a tarefa herda o usuário da requisição
+    t = threading.Thread(target=lambda: ctx.run(runner), daemon=True)
     _active[doc_id] = {"thread": t, **ctl}
     t.start()
 
