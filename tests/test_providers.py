@@ -57,12 +57,12 @@ def test_retry_on_500_then_ok(monkeypatch):
         calls["n"] += 1
         return FakeResp(503, {"error": "x"}) if calls["n"] < 2 else FakeResp(200, {"choices": [{"message": {"content": "ok"}}]})
     monkeypatch.setattr(providers.requests, "post", post)
-    monkeypatch.setattr(providers.time, "sleep", lambda s: None)
+    monkeypatch.setattr(providers, "_sleep", lambda s: None)
     cfg = {"api_key": "k" * 20, "model": "m", "base_url": "http://x/v1", "vision": "auto"}
     assert providers.call_provider("groq", cfg, "s", "u")[0] == "ok" and calls["n"] == 2
 
 
-def test_fallback_to_next_provider(env):
+def test_fallback_to_next_provider(env, monkeypatch):
     from conftest import MockLLM
     bad = MockLLM(); bad.mode = "500"
     config.update({"primary": "groq", "providers": {
@@ -70,7 +70,7 @@ def test_fallback_to_next_provider(env):
         "local": {"enabled": True, "base_url": env.url}}, "fallback_order": ["local"]})
     r = Router(allowed=["groq", "local"])
     import app.providers as P
-    P.time.sleep = lambda s: None
+    monkeypatch.setattr(P, "_sleep", lambda s: None)
     text = r.complete("RESOLVEDOR", "oi")
     assert r.last_provider == "local" and text
     assert len(bad.calls) >= 1

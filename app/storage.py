@@ -48,8 +48,15 @@ def data_dir() -> Path:
         if not uid or not valid_id(uid):
             raise PermissionError("Sem usuário autenticado.")
         d = d / "users" / uid
+        if not d.is_dir():      # nunca recria a pasta de quem foi excluído; ela nasce no cadastro
+            raise PermissionError("Conta inexistente ou excluída.")
+        return d
     d.mkdir(parents=True, exist_ok=True)
     return d
+
+
+def create_user_dir(uid: str) -> None:
+    (base_dir() / "users" / uid).mkdir(parents=True, exist_ok=True)
 
 
 def all_user_ids():
@@ -62,7 +69,7 @@ def all_user_ids():
 
 def docs_dir() -> Path:
     d = data_dir() / "docs"
-    d.mkdir(parents=True, exist_ok=True)
+    d.mkdir(exist_ok=True)
     return d
 
 
@@ -86,7 +93,6 @@ def doc_path(doc_id: str) -> Path:
 
 def write_json(path: Path, obj) -> None:
     """Escrita atômica (nunca deixa arquivo pela metade)."""
-    path.parent.mkdir(parents=True, exist_ok=True)
     with _lock:
         fd, tmp = tempfile.mkstemp(dir=str(path.parent), suffix=".tmp")
         try:
@@ -136,7 +142,10 @@ def purge_old(days: int) -> int:
         return 0
     limit = time.time() - days * 86400
     n = 0
-    for p in docs_dir().iterdir():
+    root = data_dir() / "docs"
+    if not root.is_dir():
+        return 0
+    for p in list(root.iterdir()):
         if p.is_dir() and valid_id(p.name):
             st = read_json(p / "state.json", {}) or {}
             ts = st.get("updated") or p.stat().st_mtime

@@ -125,10 +125,10 @@ def test_math_mismatch_triggers_retry(cl, env):
     assert v["status"] == "ok" and v.get("retried") and "14" in st["questions"][0]["answer"]["raw"]
 
 
-def test_fallback_in_pipeline(cl, env):
+def test_fallback_in_pipeline(cl, env, monkeypatch):
     from conftest import MockLLM
     import app.providers as P
-    P.time.sleep = lambda s: None
+    monkeypatch.setattr(P, "_sleep", lambda s: None)
     bad = MockLLM(); bad.mode = "500"
     config.update({"primary": "groq", "providers": {"groq": {"enabled": True, "api_key": "gsk_fakefakefakefake", "base_url": bad.url, "model": "x"}},
                    "fallback_order": ["local"]})

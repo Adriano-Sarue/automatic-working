@@ -51,6 +51,7 @@ def signup(email, password, invite=""):
             c.execute("INSERT INTO users VALUES (?,?,?,?)", (uid, email, generate_password_hash(password), time.time()))
     except sqlite3.IntegrityError:
         raise AuthError("Este e-mail já está cadastrado.")
+    storage.create_user_dir(uid)
     return uid
 
 
@@ -90,4 +91,9 @@ def delete_account(uid, password):
         if not row or not check_password_hash(row["pw"], password or ""):
             raise AuthError("Senha incorreta.")
         c.execute("DELETE FROM users WHERE id=?", (uid,))
-    shutil.rmtree(storage.base_dir() / "users" / uid, ignore_errors=True)
+    d = storage.base_dir() / "users" / uid
+    for _ in range(3):                      # confere e repete (arquivo aberto no Windows, tarefa em curso etc.)
+        shutil.rmtree(d, ignore_errors=True)
+        if not d.exists():
+            break
+        time.sleep(0.2)

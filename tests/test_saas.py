@@ -201,6 +201,6 @@ def test_delete_account_removes_everything(site):
     assert any(uid_dir.rglob("original.txt"))
     assert a.delete("/api/me", json={"password": "errada"}).status_code == 400
     assert a.delete("/api/me", json={"password": "senhasegura1"}).status_code == 200
-    assert not uid_dir.exists()
+    assert not uid_dir.exists(), [str(p) for p in uid_dir.rglob("*")]
     assert a.get("/api/docs").status_code == 401
     assert app.test_client().post("/api/auth/login", json={"email": "a@a.com", "password": "senhasegura1"}).status_code == 401

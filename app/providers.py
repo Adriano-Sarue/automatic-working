@@ -9,6 +9,7 @@ import requests
 from . import config, storage
 
 TIMEOUT = 120
+_sleep = time.sleep   # indireção: testes aceleram só as esperas de reenvio
 
 
 class LLMError(Exception):
@@ -193,7 +194,7 @@ def call_provider(pid, pcfg, system, user, images=None, max_tokens=2048, tempera
             wait = getattr(e, "retry_after", None) or (2 ** attempt * 2)
             if e.kind == "rate" and wait > 20:   # cota esgotada: melhor trocar de IA
                 raise
-            time.sleep(min(wait, 20))
+            _sleep(min(wait, 20))
     raise last
 
 
